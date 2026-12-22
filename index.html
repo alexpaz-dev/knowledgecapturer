@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta http-equiv="Content-Security-Policy"
+        content="default-src 'self'; connect-src 'self' https://api.github.com; img-src 'self' data:; style-src 'self'; script-src 'self'; manifest-src 'self'; object-src 'none'; base-uri 'none'">
+  <meta name="theme-color" content="#241C33">
+  <title>Captura</title>
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icons/icon-192.png">
+  <link rel="stylesheet" href="app.css">
+  <script type="module" src="app.js"></script>
+</head>
+<body>
+  <header>
+    <h1>📥 Captura</h1>
+    <button id="open-settings" class="icon-button" type="button" aria-label="Ajustes">⚙️</button>
+  </header>
+
+  <main>
+    <p id="no-token" class="banner" hidden>
+      Falta el token de GitHub: las capturas se guardan en el móvil hasta que lo configures.
+      <button id="configure" type="button" class="link-button">Configurar</button>
+    </p>
+
+    <form id="form" novalidate>
+      <fieldset class="types">
+        <legend>Tipo</legend>
+        <label><input type="radio" name="type" value="note" checked><span>Nota</span></label>
+        <label><input type="radio" name="type" value="article"><span>Artículo</span></label>
+        <label><input type="radio" name="type" value="idea"><span>Idea</span></label>
+      </fieldset>
+
+      <label class="field">
+        <span>Título <small>(opcional)</small></span>
+        <input id="title" type="text" autocomplete="off" enterkeyhint="next">
+      </label>
+
+      <label class="field">
+        <span>Enlace <small id="url-hint">(opcional)</small></span>
+        <input id="url" type="url" inputmode="url" autocomplete="off" placeholder="https://…">
+      </label>
+
+      <label class="field">
+        <span id="text-label">Texto</span>
+        <textarea id="text" rows="6"></textarea>
+      </label>
+
+      <button type="submit" class="primary">Guardar</button>
+      <p id="message" role="status" aria-live="polite"></p>
+    </form>
+
+    <section id="pending" class="card" hidden>
+      <p><strong>Pendientes de subir: <span id="pending-count">0</span></strong></p>
+      <p id="pending-error" class="muted"></p>
+      <button id="retry" type="button">Reintentar</button>
+    </section>
+
+    <section id="recent-section" hidden>
+      <h2>Últimas subidas</h2>
+      <ul id="recent"></ul>
+    </section>
+  </main>
+
+  <dialog id="settings">
+    <form id="settings-form">
+      <h2>Ajustes</h2>
+      <label class="field">
+        <span>Token de GitHub</span>
+        <input id="s-token" type="password" autocomplete="off" spellcheck="false">
+        <small>
+          Token de permisos finos (<em>fine-grained</em>) con acceso solo al repositorio de la bóveda y permiso
+          «Contents: Read and write». Se guarda únicamente en este dispositivo.
+          <a href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener">Crear token</a>
+        </small>
+      </label>
+      <div class="row">
+        <label class="field"><span>Propietario</span><input id="s-owner" type="text" autocomplete="off" spellcheck="false"></label>
+        <label class="field"><span>Repositorio</span><input id="s-repo" type="text" autocomplete="off" spellcheck="false"></label>
+      </div>
+      <label class="field"><span>Rama</span><input id="s-branch" type="text" autocomplete="off" spellcheck="false"></label>
+      <p id="s-result" role="status" aria-live="polite"></p>
+      <div class="actions">
+        <button id="s-test" type="button">Probar conexión</button>
+        <button id="s-cancel" type="button">Cancelar</button>
+        <button type="submit" class="primary">Guardar</button>
+      </div>
+    </form>
+  </dialog>
+</body>
+</html>
