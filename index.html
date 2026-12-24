@@ -18,6 +18,8 @@
     <symbol id="i-note" viewBox="0 0 24 24"><path d="M20 3C12 3 7 8 6 16l-2 5M6 16c6 1 12-3 14-13M9 12l5-1M11 8.500l5-.5"/></symbol>
     <symbol id="i-article" viewBox="0 0 24 24"><path d="M12 6.500C10 4.500 6 4 3 5v13c3-1 7-.5 9 1.500 2-2 6-2.500 9-1.500V5c-3-1-7-.5-9 1.500zM12 6.500v13M6 9c1-.2 2 0 3 .5M6 13c1-.2 2 0 3 .5M18 9c-1-.2-2 0-3 .5M18 13c-1-.2-2 0-3 .5"/></symbol>
     <symbol id="i-idea" viewBox="0 0 24 24"><path d="M12 2.500c2 2.500 2.800 4 2.800 5.400a2.800 2.800 0 0 1-5.600 0c0-1.400.8-2.900 2.800-5.400zM12 10.700V13M9 13h6v7H9zM15 15.500c1 0 1 2.500 0 2.500M5 20c1 1.500 3 2 7 2s6-.5 7-2z"/></symbol>
+    <symbol id="i-recent" viewBox="0 0 24 24"><path d="M8 4h10a2.500 2.500 0 0 1 2.500 2.500V8H16M8 4a2.500 2.500 0 0 0-2.500 2.500V16M16 6.500V18a2.500 2.500 0 0 1-2.500 2.500H5A2.500 2.500 0 0 1 2.500 18v-2H11v2a2.500 2.500 0 0 0 2.500 2.500M8.500 8.500h4.500M8.500 12h4.500"/></symbol>
+    <symbol id="i-vault" viewBox="0 0 24 24"><path d="M18.500 3H7a2.500 2.500 0 0 0-2.500 2.500v13A2.500 2.500 0 0 0 7 21h11.500zM4.500 18.500A2.500 2.500 0 0 1 7 16h11.500M16 7.500h5M16 12h5M8.500 7h4M8.500 10h4"/></symbol>
     <symbol id="i-settings" viewBox="0 0 24 24"><path d="M12 8.500a3.500 3.500 0 1 0 0 7 3.500 3.500 0 0 0 0-7zM12 2.500v3M12 18.500v3M2.500 12h3M18.500 12h3M5.300 5.300l2.100 2.100M16.600 16.600l2.100 2.100M5.300 18.700l2.100-2.100M16.600 7.400l2.100-2.100"/><circle cx="12" cy="12" r="6.500"/></symbol>
   </svg>
 
@@ -29,51 +31,70 @@
   <p id="message" role="status"></p>
 
   <main>
-    <section id="no-token" class="frame notice" hidden>
-      <p>Falta el token de GitHub: las capturas se guardan en el móvil hasta que lo configures.</p>
-      <button id="configure" type="button">Configurar</button>
+    <section id="view-capturar" class="view" aria-labelledby="capture-title">
+      <h2 id="capture-title" class="visually-hidden">Nueva captura</h2>
+      <section id="no-token" class="frame notice" hidden>
+        <p>Falta el token de GitHub: las capturas se guardan en el móvil hasta que lo configures.</p>
+        <button id="configure" type="button">Configurar</button>
+      </section>
+
+      <form id="form" class="frame" novalidate>
+        <fieldset class="types">
+          <legend>Tipo</legend>
+          <label><input type="radio" name="type" value="note" checked><span><svg><use href="#i-note"/></svg>Nota</span></label>
+          <label><input type="radio" name="type" value="article"><span><svg><use href="#i-article"/></svg>Artículo</span></label>
+          <label><input type="radio" name="type" value="idea"><span><svg><use href="#i-idea"/></svg>Idea</span></label>
+        </fieldset>
+
+        <label class="field">
+          <span>Título</span>
+          <input id="title" type="text" required autocomplete="off" enterkeyhint="next">
+        </label>
+
+        <label class="field">
+          <span>Enlace <small id="url-hint">(opcional)</small></span>
+          <input id="url" type="url" inputmode="url" autocomplete="off" placeholder="https://…">
+        </label>
+
+        <label class="field">
+          <span><span id="text-label">Texto</span> <small id="text-hint"></small></span>
+          <textarea id="text" rows="3"></textarea>
+        </label>
+
+        <div class="actions">
+          <button id="discard" type="button" hidden>Descartar</button>
+          <button type="submit" class="primary">Capturar</button>
+        </div>
+      </form>
     </section>
 
-    <form id="form" class="frame" novalidate>
-      <fieldset class="types">
-        <legend>Tipo</legend>
-        <label><input type="radio" name="type" value="note" checked><span><svg><use href="#i-note"/></svg>Nota</span></label>
-        <label><input type="radio" name="type" value="article"><span><svg><use href="#i-article"/></svg>Artículo</span></label>
-        <label><input type="radio" name="type" value="idea"><span><svg><use href="#i-idea"/></svg>Idea</span></label>
-      </fieldset>
+    <section id="view-ultimas" class="view" aria-label="Capturas" hidden>
+      <section id="pending" class="frame" aria-labelledby="pending-title" hidden>
+        <h2 id="pending-title">Pendientes de subir</h2>
+        <ul id="pending-list" class="list"></ul>
+        <button id="retry" type="button">Reintentar</button>
+      </section>
 
-      <label class="field">
-        <span>Título <small>(opcional)</small></span>
-        <input id="title" type="text" autocomplete="off" enterkeyhint="next">
-      </label>
-
-      <label class="field">
-        <span>Enlace <small id="url-hint">(opcional)</small></span>
-        <input id="url" type="url" inputmode="url" autocomplete="off" placeholder="https://…">
-      </label>
-
-      <label class="field">
-        <span><span id="text-label">Texto</span> <small id="text-hint"></small></span>
-        <textarea id="text" rows="5"></textarea>
-      </label>
-
-      <div class="actions">
-        <button id="discard" type="button" hidden>Descartar</button>
-        <button type="submit" class="primary">Guardar</button>
-      </div>
-    </form>
-
-    <section id="pending" class="frame" aria-labelledby="pending-title" hidden>
-      <h2 id="pending-title">Pendientes de subir</h2>
-      <ul id="pending-list" class="list"></ul>
-      <button id="retry" type="button">Reintentar</button>
+      <section id="recent-section" class="frame" aria-labelledby="recent-title">
+        <h2 id="recent-title">Últimas capturas</h2>
+        <ul id="recent" class="list"></ul>
+        <p id="recent-empty" class="empty">Aquí verás lo que captures desde este móvil.</p>
+      </section>
     </section>
 
-    <section id="recent-section" class="frame" aria-labelledby="recent-title" hidden>
-      <h2 id="recent-title">Últimas subidas</h2>
-      <ul id="recent" class="list"></ul>
+    <section id="view-boveda" class="view" aria-labelledby="vault-title" hidden>
+      <section class="frame">
+        <h2 id="vault-title">Bóveda</h2>
+        <p class="empty">Aquí podrás leer las notas de la bóveda. Llegará en la próxima versión.</p>
+      </section>
     </section>
   </main>
+
+  <nav id="nav" aria-label="Secciones">
+    <a href="#capturar"><svg aria-hidden="true"><use href="#i-note"/></svg>Capturar</a>
+    <a href="#ultimas"><svg aria-hidden="true"><use href="#i-recent"/></svg>Últimas<span id="nav-pending" class="badge" hidden></span></a>
+    <a href="#boveda"><svg aria-hidden="true"><use href="#i-vault"/></svg>Bóveda</a>
+  </nav>
 
   <dialog id="settings" class="frame" aria-labelledby="settings-title">
     <form id="settings-form">
@@ -87,11 +108,6 @@
         «Contents: Read and write». Se guarda únicamente en este dispositivo.
         <a href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener">Crear token</a>
       </p>
-      <label class="field"><span>Repositorio</span><input id="s-repo" type="text" autocomplete="off" autocapitalize="none" spellcheck="false"></label>
-      <div class="row">
-        <label class="field"><span>Propietario</span><input id="s-owner" type="text" autocomplete="off" autocapitalize="none" spellcheck="false"></label>
-        <label class="field"><span>Rama</span><input id="s-branch" type="text" autocomplete="off" autocapitalize="none" spellcheck="false"></label>
-      </div>
       <button id="s-test" type="button">Probar conexión</button>
       <p id="s-result" class="result" role="status"></p>
       <div class="actions">

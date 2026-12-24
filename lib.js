@@ -137,11 +137,9 @@ export function toBase64(str) {
 /** Devuelve un mensaje de error para el usuario, o '' si la captura es válida. */
 export function validate(item) {
   if (!TYPES[item.type]) return 'Elige Nota, Artículo o Idea.';
+  if (!(item.title || '').trim()) return 'Escribe un título.';
   if (item.type === 'article' && !/^https?:\/\/\S+$/i.test((item.url || '').trim())) {
     return 'Un artículo necesita un enlace que empiece por http:// o https://.';
-  }
-  if (item.type !== 'article' && !(item.title || '').trim() && !(item.text || '').trim()) {
-    return 'Escribe un título o un texto.';
   }
   return '';
 }

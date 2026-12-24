@@ -1,7 +1,8 @@
 import { parseShare, noteTitle, TYPES, validate } from './lib.js';
 import { createSync, describe, upload } from './sync.js';
 
-const DEFAULTS = { token: '', owner: 'alexpaz-dev', repo: 'knowledgerforme', branch: 'main' };
+// Repositorio de la bóveda. En Ajustes solo se pide el token.
+const VAULT = { owner: 'alexpaz-dev', repo: 'knowledgerforme', branch: 'main' };
 const KEY = { settings: 'kc-settings', queue: 'kc-queue', recent: 'kc-recent', draft: 'kc-draft', parked: 'kc-parked' };
 const $ = (id) => document.getElementById(id);
 
@@ -14,7 +15,7 @@ function load(key, fallback) {
   }
 }
 const store = (key, value) => localStorage.setItem(key, JSON.stringify(value));
-const settings = () => ({ ...DEFAULTS, ...load(KEY.settings, {}) });
+const token = () => load(KEY.settings, {}).token || '';
 const queue = () => load(KEY.queue, []);
 
 function updateQueue(fn) {
@@ -22,16 +23,16 @@ function updateQueue(fn) {
 }
 
 function addRecent(entry) {
-  store(KEY.recent, [entry, ...load(KEY.recent, [])].slice(0, 5));
+  store(KEY.recent, [entry, ...load(KEY.recent, [])].slice(0, 20));
 }
 
 // --- GitHub -----------------------------------------------------------------
-function github(path, options = {}, s = settings()) {
-  return fetch(`https://api.github.com/repos/${encodeURIComponent(s.owner)}/${encodeURIComponent(s.repo)}${path}`, {
+function github(path, options = {}, auth = token()) {
+  return fetch(`https://api.github.com/repos/${VAULT.owner}/${VAULT.repo}${path}`, {
     ...options,
     headers: {
       Accept: 'application/vnd.github+json',
-      Authorization: `Bearer ${s.token}`,
+      Authorization: `Bearer ${auth}`,
       'X-GitHub-Api-Version': '2022-11-28',
       ...(options.body ? { 'Content-Type': 'application/json' } : {}),
     },
@@ -41,8 +42,8 @@ function github(path, options = {}, s = settings()) {
 const syncer = createSync({
   queue,
   updateQueue,
-  ready: () => Boolean(settings().token),
-  send: (item) => upload(item, { request: github, branch: settings().branch }),
+  ready: () => Boolean(token()),
+  send: (item) => upload(item, { request: github, branch: VAULT.branch }),
   onUploaded: (item, { path, url }) =>
     addRecent({ type: item.type, name: path.split('/').pop().replace(/\.md$/, ''), url, at: new Date().toISOString() }),
   onChange: render,
@@ -100,7 +101,8 @@ function setType(type) {
 function updateLabels() {
   const type = selectedType();
   [$('text-label').textContent, $('text-hint').textContent] = TEXT_LABEL[type] || TEXT_LABEL.note;
-  $('url-hint').textContent = type === 'article' ? '(obligatorio)' : '(opcional)';
+  $('url-hint').textContent = type === 'article' ? '' : '(opcional)';
+  $('url').required = type === 'article';
 }
 
 let hideMessage;
@@ -164,13 +166,15 @@ function recentRow({ type, name, url }) {
 function render() {
   const q = queue();
   const recent = load(KEY.recent, []);
-  $('no-token').hidden = Boolean(settings().token);
+  $('no-token').hidden = Boolean(token());
   $('pending').hidden = !q.length;
   $('pending-title').textContent = `Pendientes de subir: ${q.length}`;
   $('pending-list').replaceChildren(...q.map(pendingRow));
   $('retry').disabled = syncer.busy;
   $('retry').textContent = syncer.busy ? 'Subiendo…' : 'Reintentar';
-  $('recent-section').hidden = !recent.length;
+  $('nav-pending').hidden = !q.length;
+  $('nav-pending').replaceChildren(String(q.length), el('span', { className: 'visually-hidden', textContent: ' pendientes de subir' }));
+  $('recent-empty').hidden = Boolean(recent.length);
   $('recent').replaceChildren(...recent.map(recentRow));
 }
 
@@ -179,8 +183,9 @@ function editPending(item) {
   updateQueue((q) => q.filter((x) => x.id !== item.id));
   fillForm(item);
   render();
+  location.hash = 'capturar';
+  showView();
   $('title').focus();
-  $('form').scrollIntoView({ block: 'start' });
 }
 
 async function deletePending(item, title) {
@@ -198,14 +203,14 @@ async function save(event) {
   const item = { ...readForm(), id: crypto.randomUUID(), createdAt: editedSince || new Date().toISOString() };
   const error = validate(item);
   if (error) {
-    const field = item.type === 'article' ? $('url') : $('title');
+    const field = item.title.trim() ? $('url') : $('title');
     field.setAttribute('aria-invalid', 'true');
     field.focus();
     return say(error, 'error');
   }
   updateQueue((q) => [...q, item]);
   const recovered = nextDraft() ? ' Vuelves a tener tu borrador anterior.' : '';
-  if (!settings().token) {
+  if (!token()) {
     render();
     return say(`Guardada en el móvil. Configura el token en Ajustes para subirla.${recovered}`, 'warn');
   }
@@ -213,7 +218,7 @@ async function save(event) {
   await syncer.sync();
   const left = queue().find((x) => x.id === item.id);
   if (left) say(`Guardada en el móvil. ${left.error || 'Se subirá en cuanto se pueda.'}${recovered}`, 'warn');
-  else say(`Guardada en la bandeja de entrada.${recovered}`, 'ok');
+  else say(`Captura guardada en la bandeja de entrada.${recovered}`, 'ok');
 }
 
 function edited() {
@@ -224,15 +229,9 @@ function edited() {
 
 // --- Ajustes ----------------------------------------------------------------
 function openSettings() {
-  const s = settings();
-  for (const k of ['token', 'owner', 'repo', 'branch']) $(`s-${k}`).value = s[k];
+  $('s-token').value = token();
   settingsResult('');
   $('settings').showModal();
-}
-
-function readSettingsForm() {
-  const value = (k) => $(`s-${k}`).value.trim();
-  return { token: value('token'), owner: value('owner'), repo: value('repo'), branch: value('branch') || 'main' };
 }
 
 function settingsResult(message, kind = 'info') {
@@ -243,7 +242,7 @@ function settingsResult(message, kind = 'info') {
 async function testConnection() {
   settingsResult('Comprobando…');
   try {
-    const res = await github('', { cache: 'no-store' }, readSettingsForm());
+    const res = await github('', { cache: 'no-store' }, $('s-token').value.trim());
     if (!res.ok) return settingsResult(describe(res.status), 'error');
     const repo = await res.json();
     if (repo.permissions?.push === false) return settingsResult('Se ve el repositorio, pero el token no puede escribir en él.', 'error');
@@ -255,7 +254,7 @@ async function testConnection() {
 
 function saveSettings(event) {
   event.preventDefault();
-  store(KEY.settings, readSettingsForm());
+  store(KEY.settings, { token: $('s-token').value.trim() });
   $('settings').close();
   say('Ajustes guardados.', 'ok');
   syncer.sync();
@@ -269,6 +268,30 @@ function applyShare() {
   parkDraft();
   fillForm(shared);
   history.replaceState(null, '', location.pathname); // que una recarga no repita lo compartido
+  if (!shared.title) $('title').focus(); // muchas apps comparten solo el enlace
+}
+
+// --- Secciones ----------------------------------------------------------------
+const VIEWS = ['capturar', 'ultimas', 'boveda'];
+
+/** Muestra la sección que indica el `#` de la dirección, así funciona también el botón Atrás. */
+function showView() {
+  const hash = location.hash.slice(1);
+  const current = VIEWS.includes(hash) ? hash : VIEWS[0];
+  for (const view of VIEWS) $(`view-${view}`).hidden = view !== current;
+  for (const link of document.querySelectorAll('#nav a')) {
+    if (link.hash === `#${current}`) link.setAttribute('aria-current', 'page');
+    else link.removeAttribute('aria-current');
+  }
+  window.scrollTo(0, 0);
+}
+
+/** El teclado encoge la ventana: mientras está abierto, la barra se quita para dejar sitio. */
+const full = { width: window.innerWidth, height: window.innerHeight };
+function hideNavWhileTyping() {
+  if (window.innerWidth !== full.width) Object.assign(full, { width: window.innerWidth, height: window.innerHeight });
+  full.height = Math.max(full.height, window.innerHeight);
+  document.body.classList.toggle('typing', window.innerHeight < full.height * 0.75);
 }
 
 function init() {
@@ -283,7 +306,10 @@ function init() {
   $('retry').addEventListener('click', () => syncer.sync());
   $('configure').addEventListener('click', openSettings);
   window.addEventListener('online', () => syncer.sync());
+  window.addEventListener('hashchange', showView);
+  window.addEventListener('resize', hideNavWhileTyping);
   fillForm(load(KEY.draft, {}));
+  showView();
   applyShare();
   syncer.sync(); // también pinta la pantalla
   navigator.storage?.persist?.(); // pide al navegador que no borre las capturas pendientes

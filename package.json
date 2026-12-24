@@ -1,6 +1,7 @@
 {
   "name": "knowledgecapturer",
   "private": true,
+  "license": "MIT",
   "type": "module",
   "description": "Mobile capture PWA that saves notes, articles and ideas into an Obsidian vault on GitHub",
   "scripts": {

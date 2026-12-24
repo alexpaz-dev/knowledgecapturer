@@ -104,10 +104,11 @@ test('toBase64 conserva UTF-8', () => {
   assert.equal(Buffer.from(toBase64(text), 'base64').toString('utf8'), text);
 });
 
-test('validate exige tipo, enlace en artículos y contenido en notas e ideas', () => {
+test('validate exige tipo y título siempre, y enlace en los artículos', () => {
   assert.equal(validate({ type: '', title: 'x' }), 'Elige Nota, Artículo o Idea.');
-  assert.match(validate({ type: 'article', url: 'example.com' }), /enlace/);
-  assert.equal(validate({ type: 'article', url: 'https://example.com' }), '');
-  assert.match(validate({ type: 'idea', title: ' ', text: '' }), /título o un texto/);
-  assert.equal(validate({ type: 'note', title: '', text: 'algo' }), '');
+  assert.match(validate({ type: 'note', title: ' ', text: 'algo' }), /título/);
+  assert.match(validate({ type: 'article', title: '', url: 'https://example.com' }), /título/);
+  assert.match(validate({ type: 'article', title: 'x', url: 'example.com' }), /enlace/);
+  assert.equal(validate({ type: 'article', title: 'x', url: 'https://example.com' }), '');
+  assert.equal(validate({ type: 'idea', title: 'x' }), '');
 });
