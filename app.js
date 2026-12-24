@@ -1,9 +1,8 @@
-import {
-  TYPES, buildNote, commitMessage, encodePath, localDate, notePath, parseShare, safeName, toBase64, validate,
-} from './lib.js';
+import { parseShare, noteTitle, TYPES, validate } from './lib.js';
+import { createSync, describe, upload } from './sync.js';
 
 const DEFAULTS = { token: '', owner: 'alexpaz-dev', repo: 'knowledgerforme', branch: 'main' };
-const KEY = { settings: 'kc-settings', queue: 'kc-queue', recent: 'kc-recent' };
+const KEY = { settings: 'kc-settings', queue: 'kc-queue', recent: 'kc-recent', draft: 'kc-draft', parked: 'kc-parked' };
 const $ = (id) => document.getElementById(id);
 
 // --- Almacenamiento local (solo en este dispositivo) ------------------------
@@ -27,17 +26,7 @@ function addRecent(entry) {
 }
 
 // --- GitHub -----------------------------------------------------------------
-class GitHubError extends Error {}
-
-function describe(status) {
-  if (status === 401) return 'El token no es válido o ha caducado. Revísalo en ⚙️ Ajustes.';
-  if (status === 403) return 'El token no tiene permiso de escritura en el repositorio.';
-  if (status === 404) return 'No se encuentra el repositorio, o el token no tiene acceso a él.';
-  return `GitHub ha respondido con un error (${status}).`;
-}
-
-async function github(path, options = {}) {
-  const s = settings();
+function github(path, options = {}, s = settings()) {
   return fetch(`https://api.github.com/repos/${encodeURIComponent(s.owner)}/${encodeURIComponent(s.repo)}${path}`, {
     ...options,
     headers: {
@@ -49,62 +38,54 @@ async function github(path, options = {}) {
   });
 }
 
-/** Crea el fichero de la captura; si el nombre ya existe, prueba con « 2», « 3»… */
-async function upload(item) {
-  const when = new Date(item.createdAt);
-  const { title, content } = buildNote(item, when);
-  const name = safeName(title) || `Captura ${localDate(when)}`;
-  const body = JSON.stringify({ message: commitMessage(title), content: toBase64(content), branch: settings().branch });
-  let n = 1;
-  for (let attempt = 0; attempt < 25; attempt++) {
-    const path = notePath(item.type, name, n);
-    const res = await github(`/contents/${encodePath(path)}`, { method: 'PUT', body });
-    if (res.status === 201) {
-      const data = await res.json();
-      return { path, url: data.content?.html_url || '' };
-    }
-    if (res.status === 409) continue; // la rama ha cambiado entre medias: se reintenta igual
-    if (res.status === 422) {
-      const { message = '' } = await res.json().catch(() => ({}));
-      if (/sha/i.test(message)) {
-        n += 1; // ya existe un fichero con ese nombre
-        continue;
-      }
-      throw new GitHubError(`GitHub no acepta la captura: ${message || 'datos no válidos'}.`);
-    }
-    throw new GitHubError(describe(res.status));
-  }
-  throw new GitHubError('No se ha podido encontrar un nombre libre para el fichero.');
+const syncer = createSync({
+  queue,
+  updateQueue,
+  ready: () => Boolean(settings().token),
+  send: (item) => upload(item, { request: github, branch: settings().branch }),
+  onUploaded: (item, { path, url }) =>
+    addRecent({ type: item.type, name: path.split('/').pop().replace(/\.md$/, ''), url, at: new Date().toISOString() }),
+  onChange: render,
+});
+
+// --- Borrador -----------------------------------------------------------------
+// Lo que se está escribiendo se guarda en cada cambio, para no perderlo si la página se cierra.
+// Si llega algo compartido o se edita una captura pendiente, el borrador se aparta y vuelve después.
+let editedSince = ''; // fecha original de la captura pendiente que se está editando
+
+const readForm = () => ({ type: selectedType(), title: $('title').value, url: $('url').value.trim(), text: $('text').value });
+const isEmpty = (d) => !d || !`${d.title}${d.url}${d.text}`.trim();
+
+function fillForm(d) {
+  for (const k of ['title', 'url', 'text']) $(k).value = d[k] || '';
+  editedSince = d.createdAt || '';
+  setType(d.type || 'note');
+  storeDraft();
 }
 
-let syncing = false;
+function storeDraft() {
+  const draft = { ...readForm(), createdAt: editedSince };
+  if (isEmpty(draft)) localStorage.removeItem(KEY.draft);
+  else store(KEY.draft, draft);
+  $('discard').hidden = isEmpty(draft);
+}
 
-/** Sube las capturas pendientes, en orden. Si falla la conexión, se queda para más tarde. */
-async function sync() {
-  if (syncing || !settings().token || !queue().length) return render();
-  syncing = true;
-  render();
-  try {
-    for (const item of queue()) {
-      try {
-        const { path, url } = await upload(item);
-        updateQueue((q) => q.filter((x) => x.id !== item.id));
-        addRecent({ type: item.type, name: path.split('/').pop().replace(/\.md$/, ''), url, at: new Date().toISOString() });
-      } catch (e) {
-        const offline = !(e instanceof GitHubError);
-        const error = offline ? 'Sin conexión con GitHub: se subirá más tarde.' : e.message;
-        updateQueue((q) => q.map((x) => (x.id === item.id ? { ...x, error } : x)));
-        if (offline) break;
-      }
-    }
-  } finally {
-    syncing = false;
-    render();
-  }
+function parkDraft() {
+  const draft = load(KEY.draft, null);
+  if (!isEmpty(draft)) store(KEY.parked, [...load(KEY.parked, []), draft]);
+}
+
+/** Vacía el formulario o recupera el último borrador apartado; devuelve si había alguno. */
+function nextDraft() {
+  const parked = load(KEY.parked, []);
+  const draft = parked.pop();
+  store(KEY.parked, parked);
+  fillForm(draft || {});
+  return Boolean(draft);
 }
 
 // --- Interfaz ---------------------------------------------------------------
-const TEXT_LABEL = { note: 'Texto', article: 'Comentario (irá a «Mi reflexión»)', idea: 'La idea' };
+const TEXT_LABEL = { note: ['Texto', ''], article: ['Comentario', '(irá a «Mi reflexión»)'], idea: ['La idea', ''] };
 
 function selectedType() {
   return document.querySelector('input[name="type"]:checked')?.value || '';
@@ -118,73 +99,134 @@ function setType(type) {
 
 function updateLabels() {
   const type = selectedType();
-  $('text-label').textContent = TEXT_LABEL[type] || 'Texto';
+  [$('text-label').textContent, $('text-hint').textContent] = TEXT_LABEL[type] || TEXT_LABEL.note;
   $('url-hint').textContent = type === 'article' ? '(obligatorio)' : '(opcional)';
 }
 
+let hideMessage;
+
+/** Aviso en la parte de arriba de la pantalla. El de éxito se quita solo; los demás, al seguir escribiendo. */
 function say(message, kind = 'info') {
+  clearTimeout(hideMessage);
   const el = $('message');
   el.textContent = message;
   el.dataset.kind = kind;
+  if (kind === 'ok') hideMessage = setTimeout(() => say(''), 6000);
+}
+
+function ask(text, yes) {
+  const dialog = $('confirm');
+  $('confirm-text').textContent = text;
+  $('confirm-yes').textContent = yes;
+  dialog.returnValue = '';
+  dialog.showModal();
+  return new Promise((resolve) => {
+    dialog.addEventListener('close', () => resolve(dialog.returnValue === 'yes'), { once: true });
+  });
+}
+
+function el(tag, props = {}, ...children) {
+  const node = Object.assign(document.createElement(tag), props);
+  node.append(...children);
+  return node;
+}
+
+function typeIcon(type) {
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  const use = document.createElementNS('http://www.w3.org/2000/svg', 'use');
+  use.setAttribute('href', `#i-${type}`);
+  svg.setAttribute('role', 'img');
+  svg.setAttribute('aria-label', TYPES[type]?.label || type);
+  svg.append(use);
+  return svg;
+}
+
+function pendingRow(item) {
+  const title = noteTitle(item, new Date(item.createdAt));
+  const action = (label, onclick) => {
+    const button = el('button', { type: 'button', textContent: label, disabled: syncer.busy, onclick });
+    button.setAttribute('aria-label', `${label} «${title}»`);
+    return button;
+  };
+  return el('li', {},
+    typeIcon(item.type),
+    el('span', { className: 'name', textContent: title }),
+    ...(item.error ? [el('p', { className: 'error', textContent: item.error })] : []),
+    el('div', { className: 'actions' }, action('Editar', () => editPending(item)), action('Borrar', () => deletePending(item, title))));
+}
+
+function recentRow({ type, name, url }) {
+  return el('li', {}, typeIcon(type), url
+    ? el('a', { className: 'name', textContent: name, href: url, target: '_blank', rel: 'noopener' })
+    : el('span', { className: 'name', textContent: name }));
 }
 
 function render() {
   const q = queue();
-  $('pending').hidden = !q.length;
-  $('pending-count').textContent = q.length;
-  $('retry').disabled = syncing;
-  $('retry').textContent = syncing ? 'Subiendo…' : 'Reintentar';
-  const errors = [...new Set(q.map((x) => x.error).filter(Boolean))];
-  $('pending-error').textContent = errors.join(' ');
+  const recent = load(KEY.recent, []);
   $('no-token').hidden = Boolean(settings().token);
-  const list = $('recent');
-  list.replaceChildren(
-    ...load(KEY.recent, []).map((r) => {
-      const li = document.createElement('li');
-      const tag = document.createElement('span');
-      tag.className = 'tag';
-      tag.textContent = TYPES[r.type]?.label || r.type;
-      const name = document.createElement(r.url ? 'a' : 'span');
-      name.textContent = r.name;
-      if (r.url) {
-        name.href = r.url;
-        name.target = '_blank';
-        name.rel = 'noopener';
-      }
-      li.append('✓ ', tag, ' ', name);
-      return li;
-    }),
-  );
-  $('recent-section').hidden = !list.children.length;
+  $('pending').hidden = !q.length;
+  $('pending-title').textContent = `Pendientes de subir: ${q.length}`;
+  $('pending-list').replaceChildren(...q.map(pendingRow));
+  $('retry').disabled = syncer.busy;
+  $('retry').textContent = syncer.busy ? 'Subiendo…' : 'Reintentar';
+  $('recent-section').hidden = !recent.length;
+  $('recent').replaceChildren(...recent.map(recentRow));
+}
+
+function editPending(item) {
+  parkDraft();
+  updateQueue((q) => q.filter((x) => x.id !== item.id));
+  fillForm(item);
+  render();
+  $('title').focus();
+  $('form').scrollIntoView({ block: 'start' });
+}
+
+async function deletePending(item, title) {
+  if (!(await ask(`¿Borrar «${title}»? No se ha subido y no se podrá recuperar.`, 'Borrar'))) return;
+  updateQueue((q) => q.filter((x) => x.id !== item.id));
+  render();
+}
+
+async function discard() {
+  if (await ask('¿Descartar lo que estás escribiendo?', 'Descartar')) nextDraft();
 }
 
 async function save(event) {
   event.preventDefault();
-  const item = {
-    type: selectedType(),
-    title: $('title').value,
-    url: $('url').value.trim(),
-    text: $('text').value,
-  };
+  const item = { ...readForm(), id: crypto.randomUUID(), createdAt: editedSince || new Date().toISOString() };
   const error = validate(item);
-  if (error) return say(error, 'error');
-  updateQueue((q) => [...q, { ...item, id: crypto.randomUUID(), createdAt: new Date().toISOString() }]);
-  $('form').reset();
-  setType('note');
+  if (error) {
+    const field = item.type === 'article' ? $('url') : $('title');
+    field.setAttribute('aria-invalid', 'true');
+    field.focus();
+    return say(error, 'error');
+  }
+  updateQueue((q) => [...q, item]);
+  const recovered = nextDraft() ? ' Vuelves a tener tu borrador anterior.' : '';
   if (!settings().token) {
     render();
-    return say('Guardada en el móvil. Configura el token en ⚙️ Ajustes para subirla.', 'warn');
+    return say(`Guardada en el móvil. Configura el token en Ajustes para subirla.${recovered}`, 'warn');
   }
   say('Subiendo…');
-  await sync();
-  say(queue().length ? 'Guardada en el móvil; se subirá en cuanto se pueda.' : 'Guardada en la bandeja de entrada ✓', queue().length ? 'warn' : 'ok');
+  await syncer.sync();
+  const left = queue().find((x) => x.id === item.id);
+  if (left) say(`Guardada en el móvil. ${left.error || 'Se subirá en cuanto se pueda.'}${recovered}`, 'warn');
+  else say(`Guardada en la bandeja de entrada.${recovered}`, 'ok');
+}
+
+function edited() {
+  storeDraft();
+  for (const k of ['title', 'url']) $(k).removeAttribute('aria-invalid');
+  if ($('message').dataset.kind !== 'info') say('');
 }
 
 // --- Ajustes ----------------------------------------------------------------
 function openSettings() {
   const s = settings();
   for (const k of ['token', 'owner', 'repo', 'branch']) $(`s-${k}`).value = s[k];
-  $('s-result').textContent = '';
+  settingsResult('');
   $('settings').showModal();
 }
 
@@ -193,25 +235,21 @@ function readSettingsForm() {
   return { token: value('token'), owner: value('owner'), repo: value('repo'), branch: value('branch') || 'main' };
 }
 
+function settingsResult(message, kind = 'info') {
+  $('s-result').textContent = message;
+  $('s-result').dataset.kind = kind;
+}
+
 async function testConnection() {
-  const previous = settings();
-  store(KEY.settings, readSettingsForm());
-  $('s-result').textContent = 'Comprobando…';
+  settingsResult('Comprobando…');
   try {
-    const res = await github('');
-    if (!res.ok) {
-      $('s-result').textContent = describe(res.status);
-      return;
-    }
+    const res = await github('', { cache: 'no-store' }, readSettingsForm());
+    if (!res.ok) return settingsResult(describe(res.status), 'error');
     const repo = await res.json();
-    const canWrite = repo.permissions ? repo.permissions.push : undefined;
-    $('s-result').textContent = canWrite === false
-      ? 'Se ve el repositorio, pero el token no puede escribir en él.'
-      : `Conexión correcta con ${repo.full_name}.`;
+    if (repo.permissions?.push === false) return settingsResult('Se ve el repositorio, pero el token no puede escribir en él.', 'error');
+    settingsResult(`Conexión correcta con ${repo.full_name}.`, 'ok');
   } catch {
-    $('s-result').textContent = 'Sin conexión con GitHub.';
-  } finally {
-    store(KEY.settings, previous);
+    settingsResult('Sin conexión con GitHub.', 'error');
   }
 }
 
@@ -220,7 +258,7 @@ function saveSettings(event) {
   store(KEY.settings, readSettingsForm());
   $('settings').close();
   say('Ajustes guardados.', 'ok');
-  sync();
+  syncer.sync();
 }
 
 // --- Arranque ---------------------------------------------------------------
@@ -228,27 +266,26 @@ function applyShare() {
   const params = new URLSearchParams(location.search);
   if (!['title', 'text', 'url'].some((k) => params.has(k))) return;
   const shared = parseShare({ title: params.get('title') || '', text: params.get('text') || '', url: params.get('url') || '' });
-  $('title').value = shared.title;
-  $('url').value = shared.url;
-  $('text').value = shared.text;
-  setType(shared.type);
+  parkDraft();
+  fillForm(shared);
   history.replaceState(null, '', location.pathname); // que una recarga no repita lo compartido
 }
 
 function init() {
   $('form').addEventListener('submit', save);
+  $('form').addEventListener('input', edited);
   for (const input of document.querySelectorAll('input[name="type"]')) input.addEventListener('change', updateLabels);
+  $('discard').addEventListener('click', discard);
   $('open-settings').addEventListener('click', openSettings);
   $('settings-form').addEventListener('submit', saveSettings);
   $('s-test').addEventListener('click', testConnection);
   $('s-cancel').addEventListener('click', () => $('settings').close());
-  $('retry').addEventListener('click', sync);
+  $('retry').addEventListener('click', () => syncer.sync());
   $('configure').addEventListener('click', openSettings);
-  window.addEventListener('online', sync);
-  setType('note');
+  window.addEventListener('online', () => syncer.sync());
+  fillForm(load(KEY.draft, {}));
   applyShare();
-  render();
-  sync();
+  syncer.sync(); // también pinta la pantalla
   navigator.storage?.persist?.(); // pide al navegador que no borre las capturas pendientes
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js');
 }

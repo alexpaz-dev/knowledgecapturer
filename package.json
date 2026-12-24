@@ -5,7 +5,7 @@
   "description": "Mobile capture PWA that saves notes, articles and ideas into an Obsidian vault on GitHub",
   "scripts": {
     "test": "node --test",
-    "icons": "python3 -I tools/make-icons.py",
+    "art": "node tools/make-art.mjs",
     "serve": "python3 -m http.server 8000"
   }
 }

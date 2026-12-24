@@ -2,34 +2,44 @@
 <html lang="es">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
   <meta http-equiv="Content-Security-Policy"
         content="default-src 'self'; connect-src 'self' https://api.github.com; img-src 'self' data:; style-src 'self'; script-src 'self'; manifest-src 'self'; object-src 'none'; base-uri 'none'">
-  <meta name="theme-color" content="#241C33">
+  <meta name="theme-color" content="#16306f">
   <title>Captura</title>
   <link rel="manifest" href="manifest.webmanifest">
-  <link rel="icon" href="icons/icon-192.png">
+  <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+  <link rel="preload" href="fonts/unifrakturcook.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="app.css">
   <script type="module" src="app.js"></script>
 </head>
 <body>
+  <svg class="sprite" aria-hidden="true">
+    <symbol id="i-note" viewBox="0 0 24 24"><path d="M20 3C12 3 7 8 6 16l-2 5M6 16c6 1 12-3 14-13M9 12l5-1M11 8.500l5-.5"/></symbol>
+    <symbol id="i-article" viewBox="0 0 24 24"><path d="M12 6.500C10 4.500 6 4 3 5v13c3-1 7-.5 9 1.500 2-2 6-2.500 9-1.500V5c-3-1-7-.5-9 1.500zM12 6.500v13M6 9c1-.2 2 0 3 .5M6 13c1-.2 2 0 3 .5M18 9c-1-.2-2 0-3 .5M18 13c-1-.2-2 0-3 .5"/></symbol>
+    <symbol id="i-idea" viewBox="0 0 24 24"><path d="M12 2.500c2 2.500 2.800 4 2.800 5.400a2.800 2.800 0 0 1-5.600 0c0-1.400.8-2.900 2.800-5.400zM12 10.700V13M9 13h6v7H9zM15 15.500c1 0 1 2.500 0 2.500M5 20c1 1.500 3 2 7 2s6-.5 7-2z"/></symbol>
+    <symbol id="i-settings" viewBox="0 0 24 24"><path d="M12 8.500a3.500 3.500 0 1 0 0 7 3.500 3.500 0 0 0 0-7zM12 2.500v3M12 18.500v3M2.500 12h3M18.500 12h3M5.300 5.300l2.100 2.100M16.600 16.600l2.100 2.100M5.300 18.700l2.100-2.100M16.600 7.400l2.100-2.100"/><circle cx="12" cy="12" r="6.500"/></symbol>
+  </svg>
+
   <header>
-    <h1>📥 Captura</h1>
-    <button id="open-settings" class="icon-button" type="button" aria-label="Ajustes">⚙️</button>
+    <h1><span class="visually-hidden">Captura</span><img src="art/initial.svg" alt="" width="84" height="84"><span aria-hidden="true">aptura</span></h1>
+    <button id="open-settings" class="icon-button" type="button" aria-label="Ajustes"><svg><use href="#i-settings"/></svg></button>
   </header>
 
-  <main>
-    <p id="no-token" class="banner" hidden>
-      Falta el token de GitHub: las capturas se guardan en el móvil hasta que lo configures.
-      <button id="configure" type="button" class="link-button">Configurar</button>
-    </p>
+  <p id="message" role="status"></p>
 
-    <form id="form" novalidate>
+  <main>
+    <section id="no-token" class="frame notice" hidden>
+      <p>Falta el token de GitHub: las capturas se guardan en el móvil hasta que lo configures.</p>
+      <button id="configure" type="button">Configurar</button>
+    </section>
+
+    <form id="form" class="frame" novalidate>
       <fieldset class="types">
         <legend>Tipo</legend>
-        <label><input type="radio" name="type" value="note" checked><span>Nota</span></label>
-        <label><input type="radio" name="type" value="article"><span>Artículo</span></label>
-        <label><input type="radio" name="type" value="idea"><span>Idea</span></label>
+        <label><input type="radio" name="type" value="note" checked><span><svg><use href="#i-note"/></svg>Nota</span></label>
+        <label><input type="radio" name="type" value="article"><span><svg><use href="#i-article"/></svg>Artículo</span></label>
+        <label><input type="radio" name="type" value="idea"><span><svg><use href="#i-idea"/></svg>Idea</span></label>
       </fieldset>
 
       <label class="field">
@@ -43,48 +53,60 @@
       </label>
 
       <label class="field">
-        <span id="text-label">Texto</span>
-        <textarea id="text" rows="6"></textarea>
+        <span><span id="text-label">Texto</span> <small id="text-hint"></small></span>
+        <textarea id="text" rows="5"></textarea>
       </label>
 
-      <button type="submit" class="primary">Guardar</button>
-      <p id="message" role="status" aria-live="polite"></p>
+      <div class="actions">
+        <button id="discard" type="button" hidden>Descartar</button>
+        <button type="submit" class="primary">Guardar</button>
+      </div>
     </form>
 
-    <section id="pending" class="card" hidden>
-      <p><strong>Pendientes de subir: <span id="pending-count">0</span></strong></p>
-      <p id="pending-error" class="muted"></p>
+    <section id="pending" class="frame" aria-labelledby="pending-title" hidden>
+      <h2 id="pending-title">Pendientes de subir</h2>
+      <ul id="pending-list" class="list"></ul>
       <button id="retry" type="button">Reintentar</button>
     </section>
 
-    <section id="recent-section" hidden>
-      <h2>Últimas subidas</h2>
-      <ul id="recent"></ul>
+    <section id="recent-section" class="frame" aria-labelledby="recent-title" hidden>
+      <h2 id="recent-title">Últimas subidas</h2>
+      <ul id="recent" class="list"></ul>
     </section>
   </main>
 
-  <dialog id="settings">
+  <dialog id="settings" class="frame" aria-labelledby="settings-title">
     <form id="settings-form">
-      <h2>Ajustes</h2>
+      <h2 id="settings-title">Ajustes</h2>
       <label class="field">
         <span>Token de GitHub</span>
-        <input id="s-token" type="password" autocomplete="off" spellcheck="false">
-        <small>
-          Token de permisos finos (<em>fine-grained</em>) con acceso solo al repositorio de la bóveda y permiso
-          «Contents: Read and write». Se guarda únicamente en este dispositivo.
-          <a href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener">Crear token</a>
-        </small>
+        <input id="s-token" type="password" autocomplete="off" spellcheck="false" aria-describedby="s-token-help">
       </label>
+      <p id="s-token-help" class="help">
+        De permisos finos (<em lang="en">fine-grained</em>), con acceso solo al repositorio de la bóveda y permiso
+        «Contents: Read and write». Se guarda únicamente en este dispositivo.
+        <a href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener">Crear token</a>
+      </p>
+      <label class="field"><span>Repositorio</span><input id="s-repo" type="text" autocomplete="off" autocapitalize="none" spellcheck="false"></label>
       <div class="row">
-        <label class="field"><span>Propietario</span><input id="s-owner" type="text" autocomplete="off" spellcheck="false"></label>
-        <label class="field"><span>Repositorio</span><input id="s-repo" type="text" autocomplete="off" spellcheck="false"></label>
+        <label class="field"><span>Propietario</span><input id="s-owner" type="text" autocomplete="off" autocapitalize="none" spellcheck="false"></label>
+        <label class="field"><span>Rama</span><input id="s-branch" type="text" autocomplete="off" autocapitalize="none" spellcheck="false"></label>
       </div>
-      <label class="field"><span>Rama</span><input id="s-branch" type="text" autocomplete="off" spellcheck="false"></label>
-      <p id="s-result" role="status" aria-live="polite"></p>
+      <button id="s-test" type="button">Probar conexión</button>
+      <p id="s-result" class="result" role="status"></p>
       <div class="actions">
-        <button id="s-test" type="button">Probar conexión</button>
         <button id="s-cancel" type="button">Cancelar</button>
         <button type="submit" class="primary">Guardar</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="confirm" class="frame" aria-labelledby="confirm-text">
+    <form method="dialog">
+      <p id="confirm-text"></p>
+      <div class="actions">
+        <button value="">Cancelar</button>
+        <button id="confirm-yes" value="yes" class="primary"></button>
       </div>
     </form>
   </dialog>

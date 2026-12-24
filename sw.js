@@ -1,10 +1,12 @@
 // Service worker: permite instalar la app y abrirla sin conexión.
 // Red primero (así siempre se usa la última versión) y caché como respaldo.
 // La API de GitHub no pasa por aquí: va siempre a la red.
-const CACHE = 'knowledgecapturer-v1';
+const CACHE = 'knowledgecapturer-v2';
 const ASSETS = [
-  './', 'index.html', 'app.css', 'app.js', 'lib.js', 'manifest.webmanifest',
-  'icons/icon-192.png', 'icons/icon-512.png', 'icons/icon-maskable-512.png',
+  './', 'index.html', 'app.css', 'app.js', 'lib.js', 'sync.js', 'manifest.webmanifest',
+  'fonts/unifrakturcook.woff2', 'fonts/almendra-bold.woff2',
+  'art/initial.svg', 'art/frame.svg', 'art/divider.svg', 'art/diaper.svg', 'art/parchment.svg', 'art/leather.svg',
+  'icons/icon.svg', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/icon-maskable-512.png',
 ];
 
 self.addEventListener('install', (event) => {
