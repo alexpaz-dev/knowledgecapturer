@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
   <meta http-equiv="Content-Security-Policy"
-        content="default-src 'self'; connect-src 'self' https://api.github.com; img-src 'self' data:; style-src 'self'; script-src 'self'; manifest-src 'self'; object-src 'none'; base-uri 'none'">
+        content="default-src 'self'; connect-src 'self' https://api.github.com; img-src 'self' data: blob:; style-src 'self'; script-src 'self'; manifest-src 'self'; object-src 'none'; base-uri 'none'">
   <meta name="theme-color" content="#16306f">
   <title>Captura</title>
   <link rel="manifest" href="manifest.webmanifest">
@@ -82,11 +82,30 @@
       </section>
     </section>
 
-    <section id="view-boveda" class="view" aria-labelledby="vault-title" hidden>
-      <section class="frame">
-        <h2 id="vault-title">Bóveda</h2>
-        <p class="empty">Aquí podrás leer las notas de la bóveda. Llegará en la próxima versión.</p>
+    <section id="view-boveda" class="view" aria-label="Bóveda" hidden>
+      <section id="articles" class="frame" aria-labelledby="articles-title" hidden>
+        <details>
+          <summary><span id="articles-title"></span> <small id="articles-mac"></small></summary>
+          <ul id="articles-list" class="list"></ul>
+          <p id="articles-help" class="empty">En el Mac, pide a Claude Code «procesa el Inbox».</p>
+        </details>
       </section>
+
+      <section id="vault-home" class="frame" aria-labelledby="vault-title">
+        <h2 id="vault-title">Bóveda</h2>
+        <input id="search" type="search" aria-label="Buscar en la bóveda" placeholder="Buscar en la bóveda" autocomplete="off" enterkeyhint="search">
+        <div id="vault-empty" class="notice" hidden>
+          <p>Falta el token de GitHub para descargar las notas.</p>
+          <button id="vault-configure" type="button">Configurar</button>
+        </div>
+        <div id="vault-list"></div>
+        <div class="update">
+          <p id="vault-status" role="status"></p>
+          <button id="vault-refresh" type="button">Actualizar</button>
+        </div>
+      </section>
+
+      <article id="vault-page" class="frame" hidden></article>
     </section>
   </main>
 

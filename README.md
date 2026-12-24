@@ -2,13 +2,13 @@
 
 # Knowledge Capturer
 
-Captura notas, artículos e ideas desde el móvil y guárdalos en tu bóveda de [Obsidian](https://obsidian.md) alojada en GitHub.
+Captura notas, artículos e ideas desde el móvil, guárdalos en tu bóveda de [Obsidian](https://obsidian.md) alojada en GitHub y léela sin conexión.
 
 Es una web app instalable (PWA), sin servidor, sin dependencias y sin compilación. Cada captura se convierte en un fichero Markdown y se sube como un commit; en el ordenador basta con `git pull` para tenerla en Obsidian.
 
-| Capturar | Últimas capturas | Tema oscuro |
-| --- | --- | --- |
-| <img src="docs/capturar.webp" alt="Formulario de captura con un artículo relleno, en tema claro" width="260"> | <img src="docs/ultimas.webp" alt="Lista de las últimas capturas, en tema claro" width="260"> | <img src="docs/capturar-oscuro.webp" alt="Formulario de captura en tema oscuro" width="260"> |
+| Capturar | Últimas capturas | Bóveda | Una nota, en tema oscuro |
+| --- | --- | --- | --- |
+| <img src="docs/capturar.webp" alt="Formulario de captura con un artículo relleno" width="200"> | <img src="docs/ultimas.webp" alt="Lista de las últimas capturas" width="200"> | <img src="docs/boveda.webp" alt="Carpetas de la bóveda, con el buscador y el aviso de un artículo sin procesar" width="200"> | <img src="docs/nota-oscuro.webp" alt="Una nota de concepto con su ficha y enlaces a otras notas, en tema oscuro" width="200"> |
 
 ## Qué hace
 
@@ -25,11 +25,23 @@ Es una web app instalable (PWA), sin servidor, sin dependencias y sin compilaci�
 - **Borrador:** lo que estés escribiendo se conserva aunque se cierre la app.
 - **Sin sorpresas:** solo crea ficheros nuevos, con un commit por captura (`docs(inbox):📝 capture "<título>"`). Nunca modifica ni borra. Si el nombre ya existe, añade « 2», « 3»…
 
+## Leer la bóveda
+
+La sección **Bóveda** solo lee: no crea ni modifica notas.
+
+- **Copia en el móvil:** la primera vez descarga todas las notas y después solo las que cambian, así que se leen y se buscan sin conexión. Las imágenes se descargan al verlas y también quedan guardadas.
+- **Navegación** por carpetas, mapas de contenido y enlaces `[[…]]`. Los enlaces a la web se abren fuera de la app.
+- **Búsqueda** por título, alias y texto, sin distinguir acentos.
+- **Qué carpetas:** Sources, Knowledge, Projects, Reviews y Maps-of-Content. No se descargan plantillas, configuración ni el resto del Inbox.
+- **Artículos sin procesar:** avisa de los que siguen en `00 📥 Inbox/Articles` y de cuáles hay que procesar en el ordenador, con el motivo.
+
+Las vistas de Obsidian Bases (`.base`) no se pueden abrir. La excepción es la vista por temática que incrustan los mapas de contenido: en su lugar aparece la lista de notas de esa temática.
+
 ## Úsala con tu bóveda
 
 La app publicada apunta a la bóveda de su autor. Para usarla con la tuya:
 
-1. Haz un *fork* y cambia `VAULT` en [`app.js`](app.js) por tu usuario, repositorio y rama. Si tu bóveda tiene otras carpetas o plantillas, ajústalas en [`lib.js`](lib.js).
+1. Haz un *fork* y cambia `VAULT` en [`app.js`](app.js) por tu usuario, repositorio y rama. Si tu bóveda tiene otras carpetas o plantillas, ajústalas en [`lib.js`](lib.js) y [`vault.js`](vault.js).
 2. Publícala con GitHub Pages: *Settings → Pages → Deploy from a branch → `main`*.
 3. [Crea un token](https://github.com/settings/personal-access-tokens/new) de permisos finos:
    - *Repository access:* **Only select repositories** → solo el repositorio de la bóveda.
@@ -39,9 +51,10 @@ La app publicada apunta a la bóveda de su autor. Para usarla con la tuya:
 
 ## Privacidad
 
-- El token, el borrador y las capturas pendientes se guardan solo en el navegador del dispositivo (`localStorage`).
+- El token, el borrador, las capturas pendientes y la copia de la bóveda se guardan solo en el navegador del dispositivo (`localStorage` e IndexedDB).
+- El HTML que haya en una nota se muestra como texto: nunca se ejecuta.
 - La app solo se comunica con `api.github.com`: su política de seguridad de contenido bloquea cualquier otro destino.
-- Si pierdes el móvil, revoca el token en GitHub.
+- Si pierdes el móvil, revoca el token en GitHub. Eso no borra la copia de la bóveda, que queda protegida por el bloqueo del móvil. Para borrarla, elimina los datos del sitio en Chrome.
 
 ## Desarrollo
 
@@ -49,7 +62,7 @@ HTML, CSS y JavaScript estándar. Solo hace falta Node para las pruebas.
 
 | Comando | Qué hace |
 | --- | --- |
-| `npm test` | Pruebas de la lógica (`lib.js` y `sync.js`) con el *test runner* de Node |
+| `npm test` | Pruebas de la lógica (`lib.js`, `sync.js`, `markdown.js` y `vault.js`) con el *test runner* de Node |
 | `npm run serve` | Sirve la app en <http://localhost:8000> |
 | `npm run art` | Regenera el icono y los ornamentos (los PNG se convierten con `sips`, solo en macOS) |
 
@@ -57,7 +70,12 @@ HTML, CSS y JavaScript estándar. Solo hace falta Node para las pruebas.
 | --- | --- |
 | `lib.js` | Formato de las notas, nombres, rutas y validación (lógica pura) |
 | `sync.js` | Subida a GitHub y cola de pendientes, sin interfaz |
-| `app.js` | Interfaz, borrador y almacenamiento local |
+| `app.js` | Interfaz de captura, borrador, ajustes y navegación entre secciones |
+| `vault.js` | Descarga de la bóveda, carpetas, enlaces, búsqueda y artículos sin procesar, sin interfaz |
+| `markdown.js` | Conversor de Markdown de Obsidian a un árbol de nodos |
+| `reader.js` | Interfaz de la sección Bóveda |
+| `db.js` | Copia de la bóveda en IndexedDB |
+| `dom.js` | Atajos para crear elementos |
 | `app.css` | Sistema visual de códice iluminado: pergamino en claro y cuero en oscuro |
 | `sw.js` | Service worker: instalación y apertura sin conexión |
 | `manifest.webmanifest` | Datos de la app y registro en el menú «Compartir» |

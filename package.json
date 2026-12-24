@@ -3,7 +3,7 @@
   "private": true,
   "license": "MIT",
   "type": "module",
-  "description": "Mobile capture PWA that saves notes, articles and ideas into an Obsidian vault on GitHub",
+  "description": "Mobile PWA that captures notes, articles and ideas into an Obsidian vault on GitHub and reads it offline",
   "scripts": {
     "test": "node --test",
     "art": "node tools/make-art.mjs",

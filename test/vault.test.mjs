@@ -1,0 +1,132 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { articleState, folderLabel, highlight, listFolder, notesByTopic, openVault, parseNote, pull, search } from '../vault.js';
+import { GitHubError } from '../sync.js';
+
+const note = (path, props = '', body = '') => ({ path, sha: path, text: `---\n${props}\n---\n${body}` });
+const RECORDS = [
+  note('01 📚 Sources/News/En primera fila.md', 'type: article\ntopics:\n  - AI-Technology\ntitle: "Título: \\"original\\""', '# En primera fila\n\nHabla de la **supercomputación** en España.'),
+  note('02 🧠 Knowledge/🤖 AI-Technology/Guardarraíl.md', 'type: concept\ntopics: [AI-Technology, Learning]\naliases:\n  - guardrail', 'Límite para un agente.'),
+  note('02 🧠 Knowledge/🎓 Learning/Año 10.md', 'type: note\ntopics:\n  - Learning', 'Nada'),
+  note('02 🧠 Knowledge/🎓 Learning/Año 9.md', 'type: note\ntopics:\n  - Learning', 'Nada'),
+  note('05 🗺️ Maps-of-Content/IA.md', 'type: moc\ntopics:\n  - AI-Technology', 'Mapa'),
+  note('00 📥 Inbox/Articles/Pendiente.md', 'type: article\ncreated: 2026-12-20\nstatus: inbox', '## Resumen ejecutivo\n\nPendiente de procesar.'),
+  note('00 📥 Inbox/Articles/Ya procesado.md', 'type: article\nstatus: processed', ''),
+];
+const vault = openVault(RECORDS, { at: 5, images: { '07 📎 Attachments/Foto 01.PNG': 'abc' } });
+
+test('parseNote lee las propiedades del esquema y separa el cuerpo', () => {
+  const n = parseNote('01 📚 Sources/News/A.md', '---\ntype: article\ntitle: "A: \\"b\\""\nauthor:\nurl: https://x.es/?a=1#b\naliases: []\nsources:\n  - "[[B]]"\n  - \'c\'\n---\n\n# A\n\n---\nfin');
+  assert.deepEqual(n.props, { type: 'article', title: 'A: "b"', author: '', url: 'https://x.es/?a=1#b', aliases: [], sources: ['[[B]]', 'c'] });
+  assert.equal(n.body, '\n# A\n\n---\nfin');
+  assert.equal(n.name, 'A');
+  assert.equal(n.folder, '01 📚 Sources/News');
+  assert.deepEqual(parseNote('04 🔁 Reviews/Sin.md', '# Sin\n\n---\na: b\n---').props, {});
+});
+
+test('solo se leen las cinco carpetas; del Inbox, los artículos sin procesar', () => {
+  assert.equal(vault.notes.length, 5);
+  assert.deepEqual(vault.articles.map((a) => a.name), ['Pendiente']);
+});
+
+test('los enlaces encuentran la nota por nombre, ruta o sección, y las imágenes su sha', () => {
+  assert.equal(vault.find('guardarraíl#Definición').name, 'Guardarraíl');
+  assert.equal(vault.find('02 🧠 Knowledge/🎓 Learning/Año 9.md').name, 'Año 9');
+  assert.equal(vault.find('Pendiente'), undefined);
+  assert.equal(vault.image('Foto 01.png'), 'abc');
+});
+
+test('carpetas con su recuento y notas en orden natural', () => {
+  const root = listFolder(vault.notes, '');
+  assert.deepEqual(root.folders.map((f) => [f.emoji, f.name, f.count]), [['📚', 'Sources', 1], ['🧠', 'Knowledge', 3], ['🗺️', 'Maps-of-Content', 1]]);
+  assert.deepEqual(listFolder(vault.notes, '02 🧠 Knowledge').folders.map((f) => f.name), ['AI-Technology', 'Learning']);
+  assert.deepEqual(listFolder(vault.notes, '02 🧠 Knowledge/🎓 Learning').notes.map((n) => n.name), ['Año 9', 'Año 10']);
+  assert.deepEqual(folderLabel('01 📚 Sources/News'), { emoji: '', name: 'News' });
+});
+
+test('la vista de una temática agrupa por tipo y no incluye los mapas', () => {
+  const groups = notesByTopic(vault.notes, 'AI-Technology');
+  assert.deepEqual([...groups].map(([type, notes]) => [type, notes.map((n) => n.name)]), [['article', ['En primera fila']], ['concept', ['Guardarraíl']]]);
+});
+
+test('buscar no distingue acentos, exige todas las palabras y pone antes los títulos y alias', () => {
+  assert.deepEqual(search(vault.notes, 'supercomputacion espana').map((r) => r.note.name), ['En primera fila']);
+  assert.deepEqual(search(vault.notes, 'GUARDRAIL').map((r) => r.note.name), ['Guardarraíl']);
+  assert.deepEqual(search(vault.notes, 'original').map((r) => r.note.name), ['En primera fila']);
+  assert.deepEqual(search(vault.notes, 'agente supercomputación'), []);
+  assert.deepEqual(search(vault.notes, '  '), []);
+  const [{ excerpt }] = search(vault.notes, 'supercomputacion');
+  assert.equal(excerpt.find((x) => x.hit).text, 'supercomputación');
+  const long = parseNote('a/b.md', `${'palabras '.repeat(20)}aguja en un pajar`);
+  assert.equal(search([long], 'aguja')[0].excerpt[0].text.slice(0, 9), '…palabras');
+  assert.deepEqual(highlight('Aña a', ['a']).filter((x) => x.hit).map((x) => x.text), ['A', 'a', 'a']);
+});
+
+test('un artículo sin procesar es para el Mac si la Action lo dice o ha pasado una hora', () => {
+  const [article] = vault.articles;
+  const now = Date.parse('2026-12-24T12:00:00Z');
+  assert.equal(articleState({ ...article, since: '2026-12-24T11:50:00Z' }, now).mac, false);
+  assert.equal(articleState({ ...article, since: '2026-12-24T10:50:00Z' }, now).mac, true);
+  assert.equal(articleState(article, now).mac, true); // sin fecha del commit, cuenta la de la nota
+  const marked = { ...article, since: '2026-12-24T11:59:00Z', body: 'Pendiente de procesar en el Mac: muro de suscripción.\n' };
+  assert.deepEqual(articleState(marked, now), { mac: true, reason: 'muro de suscripción.' });
+});
+
+// --- Descarga ---
+function fakeDb(notes = []) {
+  const stores = { notes: new Map(notes.map((n) => [n.path, n])), images: new Map([['vieja', 1], ['abc', 1]]), meta: new Map() };
+  return {
+    stores,
+    all: async (s) => [...stores[s].values()],
+    keys: async (s) => [...stores[s].keys()],
+    put: async (s, value, key) => stores[s].set(key ?? value.path, value),
+    remove: async (s, key) => stores[s].delete(key),
+  };
+}
+
+function fakeGitHub(files, { fail } = {}) {
+  const calls = [];
+  const request = async (path) => {
+    calls.push(path);
+    if (fail?.(path)) return new Response('', { status: 401 });
+    if (path.startsWith('/git/trees/')) return Response.json({ truncated: false, tree: Object.entries(files).map(([p, sha]) => ({ path: p, sha, type: 'blob' })) });
+    if (path.startsWith('/commits')) return Response.json([{ commit: { committer: { date: '2026-12-24T10:00:00Z' } } }]);
+    return new Response(`texto de ${path.split('/').pop()}`);
+  };
+  return { request, calls };
+}
+
+const FILES = {
+  '01 📚 Sources/News/A.md': 'a2',
+  '02 🧠 Knowledge/B.md': 'b1',
+  '00 📥 Inbox/Articles/C.md': 'c1',
+  '00 📥 Inbox/Ideas/D.md': 'd1',
+  '06 🧩 Templates/E.md': 'e1',
+  '99 ⚙️ System/F.md': 'f1',
+  '.obsidian/app.json': 'g1',
+  '05 🗺️ Maps-of-Content/Por tipo.base': 'h1',
+  '07 📎 Attachments/Foto.png': 'abc',
+};
+
+test('pull descarga solo lo nuevo o cambiado, borra lo que ya no está y apunta las imágenes', async () => {
+  const db = fakeDb([{ path: '01 📚 Sources/News/A.md', sha: 'a1' }, { path: '02 🧠 Knowledge/B.md', sha: 'b1' }, { path: '02 🧠 Knowledge/Vieja.md', sha: 'v1' }]);
+  const { request, calls } = fakeGitHub(FILES);
+  await pull({ request, branch: 'main', db });
+  assert.deepEqual([...db.stores.notes.keys()].sort(), ['00 📥 Inbox/Articles/C.md', '01 📚 Sources/News/A.md', '02 🧠 Knowledge/B.md']);
+  assert.equal(db.stores.notes.get('01 📚 Sources/News/A.md').text, 'texto de a2');
+  assert.equal(db.stores.notes.get('00 📥 Inbox/Articles/C.md').since, '2026-12-24T10:00:00Z');
+  assert.deepEqual(calls.filter((c) => c.includes('/blobs/')).sort(), ['/git/blobs/a2', '/git/blobs/c1']);
+  assert.deepEqual(db.stores.meta.get('vault').images, { '07 📎 Attachments/Foto.png': 'abc' });
+  assert.deepEqual([...db.stores.images.keys()], ['abc']);
+  calls.length = 0;
+  await pull({ request, branch: 'main', db });
+  assert.deepEqual(calls, ['/git/trees/main?recursive=1']);
+});
+
+test('si la descarga falla a medias, lo guardado se conserva y no se borra nada', async () => {
+  const db = fakeDb([{ path: '02 🧠 Knowledge/Vieja.md', sha: 'v1' }]);
+  const { request } = fakeGitHub(FILES, { fail: (path) => path.endsWith('b1') });
+  await assert.rejects(pull({ request, branch: 'main', db }), GitHubError);
+  assert.ok(db.stores.notes.has('02 🧠 Knowledge/Vieja.md'));
+  assert.equal(db.stores.meta.size, 0);
+});

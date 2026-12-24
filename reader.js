@@ -1,0 +1,251 @@
+// Sección «Bóveda»: navegar por las carpetas, buscar y leer las notas guardadas en el móvil. Solo lee.
+import { $, el, icon } from './dom.js';
+import * as db from './db.js';
+import { encodePath } from './lib.js';
+import { inline, parse, safeUrl } from './markdown.js';
+import { GitHubError } from './sync.js';
+import { articleState, asList, downloadImage, folderLabel, listFolder, notesByTopic, openVault, pull, search } from './vault.js';
+
+const REFRESH_AFTER = 5 * 60 * 1000;
+const LABELS = {
+  type: 'Tipo', title: 'Título original', author: 'Autor', source: 'Medio', url: 'Enlace', published: 'Publicada', created: 'Creada',
+  period: 'Periodo', status: 'Estado', topics: 'Temática', tags: 'Etiquetas', aliases: 'Alias', sources: 'Fuentes', related: 'Relacionadas',
+  sources_reviewed: 'Fuentes revisadas', ai_processed: 'Procesada por Claude', reviewed: 'Revisada',
+};
+const VALUES = {
+  type: {
+    article: 'Artículo', book: 'Libro', video: 'Vídeo', concept: 'Concepto', note: 'Apunte', collection: 'Colección',
+    idea: 'Idea', project: 'Proyecto', digest: 'Informe', moc: 'Mapa de contenido',
+  },
+  status: {
+    inbox: 'Sin procesar', processed: 'Procesada', draft: 'Borrador', active: 'Vigente', exploring: 'En exploración',
+    paused: 'En pausa', done: 'Terminado', final: 'Cerrado', archived: 'Archivada',
+  },
+  ai_processed: { true: 'Sí', false: 'No' },
+  reviewed: { true: 'Sí', false: 'Pendiente' },
+};
+const ICONS = { article: 'article', book: 'article', video: 'article', idea: 'idea', project: 'idea' };
+
+const valueName = (key, value) => VALUES[key]?.[value] || value;
+const hashOf = (path) => `#boveda/${encodePath(path)}`;
+const noteLink = (note, ...content) => el('a', { href: hashOf(note.path) }, ...(content.length ? content : [note.name]));
+
+export function createReader({ request, branch, ready }) {
+  let vault = null;
+  let path = '';
+  let running = null;
+  let lastTry = 0;
+  let objectUrls = [];
+
+  // --- Notas ------------------------------------------------------------------
+  function toDom(node, title) {
+    if (typeof node === 'string') return node;
+    const { tag, attrs, children } = node;
+    const content = () => children.map((c) => toDom(c, title));
+    if (tag === 'a') return el('a', { href: attrs.href, target: '_blank', rel: 'noopener noreferrer' }, ...content());
+    if (tag === 'wiki') return wiki(attrs.target, content());
+    if (tag === 'embed') return embed(attrs.target, content());
+    if (tag === 'table') return el('div', { className: 'scroll', tabIndex: 0 }, el('table', {}, ...content()));
+    // El título de la nota es el h2 de la página: sus secciones empiezan en h3.
+    if (/^h\d$/.test(tag)) return el(`h${Math.min(6, Math.max(3, Number(tag[1]) + 1))}`, {}, ...content());
+    return el(tag, attrs, ...content());
+  }
+
+  function wiki(target, content) {
+    const note = vault.find(target);
+    return note ? noteLink(note, ...content) : el('span', { className: 'missing', title: 'Esta nota no está entre las que se leen en el móvil' }, ...content);
+  }
+
+  function embed(target, content) {
+    const sha = vault.image(target);
+    if (sha) return picture(sha, target);
+    const [file, view] = target.split('#');
+    if (file.endsWith('.base') && view) {
+      const groups = notesByTopic(vault.notes, view);
+      if (groups.size) return el('div', {}, ...[...groups].flatMap(([type, notes]) => [el('h4', { textContent: `${valueName('type', type)} (${notes.length})` }), noteList(notes)]));
+    }
+    return wiki(target, content);
+  }
+
+  /** La imagen se descarga al acercarse a ella y queda guardada para leerla sin conexión. */
+  function picture(sha, target) {
+    const figure = el('span', { className: 'picture', textContent: 'Cargando imagen…' });
+    new IntersectionObserver(async ([entry], observer) => {
+      if (!entry.isIntersecting) return;
+      observer.disconnect();
+      try {
+        let blob = await db.get('images', sha);
+        if (!blob) {
+          blob = await downloadImage(sha, target, request);
+          await db.put('images', blob, sha).catch(() => {}); // sin espacio se ve igual, pero no se guarda
+        }
+        if (!figure.isConnected) return;
+        const src = URL.createObjectURL(blob);
+        objectUrls.push(src);
+        figure.replaceChildren(el('img', { src, alt: target.replace(/\.\w+$/, '') }));
+      } catch {
+        figure.textContent = `No se puede descargar la imagen «${target}» sin conexión.`;
+      }
+    }, { rootMargin: '600px' }).observe(figure);
+    return figure;
+  }
+
+  function propertyValue(key, value) {
+    return asList(value).flatMap((v, i) => [
+      i ? ', ' : '',
+      ...(v.includes('[[') || safeUrl(v) ? inline(safeUrl(v) ? `<${v}>` : v).map((n) => toDom(n)) : [valueName(key, v)]),
+    ]);
+  }
+
+  /** El frontmatter como ficha: cerrada resume el tipo y las temáticas; abierta muestra todo. */
+  function card({ props }) {
+    const rows = Object.entries(props).filter(([, value]) => asList(value).length);
+    if (!rows.length) return '';
+    const summary = [valueName('type', props.type), ...asList(props.topics)].filter(Boolean).join(' · ');
+    return el('details', { className: 'card' },
+      el('summary', { textContent: summary || 'Propiedades' }),
+      el('dl', {}, ...rows.flatMap(([key, value]) => [el('dt', { textContent: LABELS[key] || key }), el('dd', {}, ...propertyValue(key, value))])));
+  }
+
+  function notePage(note) {
+    const content = parse(note.body);
+    const heading = content[0]?.tag === 'h1' ? content.shift().children : [note.name];
+    return [el('h2', {}, ...heading.map((n) => toDom(n))), card(note), el('div', { className: 'prose' }, ...content.map((n) => toDom(n)))];
+  }
+
+  // --- Listas -----------------------------------------------------------------
+  const noteRow = (note, ...extra) => el('li', {}, icon(ICONS[note.props.type] || 'note'), el('div', {}, Object.assign(noteLink(note), { className: 'name' }), ...extra));
+  const noteList = (notes) => el('ul', { className: 'list' }, ...notes.map((n) => noteRow(n)));
+
+  function folderPage(folder) {
+    const { folders, notes } = listFolder(vault.notes, folder);
+    return el('ul', { className: 'list' },
+      ...folders.map((f) => el('li', {},
+        f.emoji ? el('span', { className: 'emoji', ariaHidden: 'true', textContent: f.emoji }) : icon('vault'),
+        el('a', { className: 'name', href: hashOf(f.path) }, el('span', { textContent: f.name }), el('small', { textContent: f.count === 1 ? '1 nota' : `${f.count} notas` })))),
+      ...notes.map((n) => noteRow(n)));
+  }
+
+  function crumbs(parts) {
+    const links = parts.map((_, i) => el('a', { href: hashOf(parts.slice(0, i + 1).join('/')), textContent: folderLabel(parts[i]).name }));
+    return el('p', { className: 'crumbs' }, el('a', { href: '#boveda', textContent: 'Bóveda' }), ...links);
+  }
+
+  function searchResults() {
+    const query = $('search').value.trim();
+    if (!query) return [folderPage('')];
+    const found = search(vault.notes, query);
+    const count = found.length === 1 ? '1 nota encontrada' : `${found.length} notas encontradas`;
+    return [
+      el('p', { className: 'empty', textContent: found.length ? count : `Ninguna nota contiene «${query}».` }),
+      el('ul', { className: 'list' }, ...found.map(({ note, excerpt }) => noteRow(note,
+        el('p', { className: 'excerpt' }, ...(excerpt.length ? excerpt.map((x) => (x.hit ? el('mark', { textContent: x.text }) : x.text)) : [folderLabel(note.folder).name]))))),
+    ];
+  }
+
+  /** Artículos que siguen en el Inbox, con el motivo de los que hay que procesar en el Mac. */
+  function renderArticles() {
+    const states = vault.articles.map((article) => ({ name: article.name, ...articleState(article) }));
+    const mac = states.filter((s) => s.mac).length;
+    $('articles').hidden = !states.length || Boolean(path);
+    $('articles-title').textContent = states.length === 1 ? '1 artículo sin procesar' : `${states.length} artículos sin procesar`;
+    $('articles-list').replaceChildren(...states.map(({ name, mac: forMac, reason }) => el('li', {}, icon('article'), el('div', {},
+      el('p', { className: 'name', textContent: name }),
+      el('p', { className: 'reason' }, ...(forMac ? [el('strong', { textContent: 'Para el Mac: ' })] : []), ...inline(reason).map((n) => toDom(n)))))));
+    $('articles-mac').textContent = mac ? `${mac} para el Mac` : 'La Action se encarga de ellos.';
+    $('articles-help').hidden = !mac;
+  }
+
+  // --- Página -----------------------------------------------------------------
+  function render() {
+    for (const url of objectUrls.splice(0)) URL.revokeObjectURL(url);
+    $('vault-home').hidden = Boolean(path);
+    $('vault-page').hidden = !path;
+    $('vault-empty').hidden = Boolean(vault.notes.length) || ready();
+    $('search').disabled = !vault.notes.length;
+    $('vault-refresh').hidden = !ready();
+    renderArticles();
+    if (!path) return $('vault-list').replaceChildren(...(vault.notes.length ? searchResults() : []));
+    const note = vault.notes.find((n) => n.path === path);
+    const parts = path.split('/');
+    if (note) $('vault-page').replaceChildren(crumbs(parts.slice(0, -1)), ...notePage(note));
+    else if (listFolder(vault.notes, path).folders.length || vault.notes.some((n) => n.folder === path)) {
+      $('vault-page').replaceChildren(crumbs(parts.slice(0, -1)), el('h2', { textContent: folderLabel(path).name }), folderPage(path));
+    } else $('vault-page').replaceChildren(crumbs([]), el('h2', { textContent: 'No encontrada' }), el('p', { className: 'empty', textContent: 'Esta nota ya no está en la bóveda, o ha cambiado de nombre o de carpeta.' }));
+  }
+
+  function status(message, kind = 'info') {
+    $('vault-status').textContent = message;
+    $('vault-status').dataset.kind = kind;
+  }
+
+  const updated = () => (vault.at ? `Copia del ${new Date(vault.at).toLocaleString('es', { dateStyle: 'medium', timeStyle: 'short' })}` : '');
+
+  async function load() {
+    const [records, meta] = await Promise.all([db.all('notes'), db.get('meta', 'vault')]);
+    vault = openVault(records, meta);
+  }
+
+  /** Vuelve a leer la copia. Si se está leyendo una nota que no ha cambiado, la página no se toca. */
+  async function reload() {
+    const body = () => vault.notes.find((n) => n.path === path)?.body;
+    const before = body();
+    await load();
+    if (!before || body() !== before) render();
+  }
+
+  function explain(error) {
+    if (error instanceof GitHubError) return error.message;
+    return error instanceof DOMException ? 'No se puede guardar la bóveda: quizá no queda espacio en el móvil.' : 'Sin conexión con GitHub.';
+  }
+
+  async function update() {
+    let downloaded = 0;
+    lastTry = Date.now();
+    status('Buscando cambios…');
+    $('vault-refresh').disabled = true;
+    try {
+      await pull({ request, branch, db, onProgress: (done, total) => {
+        downloaded = done;
+        status(`Descargando notas: ${done} de ${total}`);
+      } });
+      await reload();
+      status(updated());
+    } catch (e) {
+      if (downloaded) await reload(); // lo que llegó antes del fallo ya se puede leer
+      status([explain(e), updated()].filter(Boolean).join(' '), e instanceof TypeError ? 'warn' : 'error');
+    } finally {
+      $('vault-refresh').disabled = false;
+    }
+  }
+
+  function refresh() {
+    if (!ready()) return Promise.resolve();
+    running ??= update().finally(() => {
+      running = null;
+    });
+    return running;
+  }
+
+  /** Muestra una carpeta o una nota ('' es la portada) y, si la copia tiene ya un rato, busca cambios. */
+  async function show(target) {
+    path = target;
+    try {
+      if (!vault) await load();
+    } catch {
+      return status('Este navegador no deja guardar la bóveda en el móvil.', 'error');
+    }
+    render();
+    const title = path && $('vault-page').querySelector('h2');
+    if (title) {
+      title.tabIndex = -1;
+      title.focus({ preventScroll: true }); // los lectores de pantalla siguen desde aquí
+    }
+    if (!running && !$('vault-status').dataset.kind?.match(/warn|error/)) status(updated());
+    if (Date.now() - Math.max(vault.at, lastTry) > REFRESH_AFTER) refresh();
+  }
+
+  $('search').addEventListener('input', () => render());
+  $('vault-refresh').addEventListener('click', refresh);
+  return { show, refresh };
+}

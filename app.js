@@ -1,10 +1,11 @@
+import { $, el, icon } from './dom.js';
 import { parseShare, noteTitle, TYPES, validate } from './lib.js';
+import { createReader } from './reader.js';
 import { createSync, describe, upload } from './sync.js';
 
 // Repositorio de la bóveda. En Ajustes solo se pide el token.
 const VAULT = { owner: 'alexpaz-dev', repo: 'knowledgerforme', branch: 'main' };
 const KEY = { settings: 'kc-settings', queue: 'kc-queue', recent: 'kc-recent', draft: 'kc-draft', parked: 'kc-parked' };
-const $ = (id) => document.getElementById(id);
 
 // --- Almacenamiento local (solo en este dispositivo) ------------------------
 function load(key, fallback) {
@@ -35,6 +36,7 @@ function github(path, options = {}, auth = token()) {
       Authorization: `Bearer ${auth}`,
       'X-GitHub-Api-Version': '2022-11-28',
       ...(options.body ? { 'Content-Type': 'application/json' } : {}),
+      ...options.headers,
     },
   });
 }
@@ -48,6 +50,8 @@ const syncer = createSync({
     addRecent({ type: item.type, name: path.split('/').pop().replace(/\.md$/, ''), url, at: new Date().toISOString() }),
   onChange: render,
 });
+
+const reader = createReader({ request: github, branch: VAULT.branch, ready: () => Boolean(token()) });
 
 // --- Borrador -----------------------------------------------------------------
 // Lo que se está escribiendo se guarda en cada cambio, para no perderlo si la página se cierra.
@@ -127,21 +131,7 @@ function ask(text, yes) {
   });
 }
 
-function el(tag, props = {}, ...children) {
-  const node = Object.assign(document.createElement(tag), props);
-  node.append(...children);
-  return node;
-}
-
-function typeIcon(type) {
-  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
-  const use = document.createElementNS('http://www.w3.org/2000/svg', 'use');
-  use.setAttribute('href', `#i-${type}`);
-  svg.setAttribute('role', 'img');
-  svg.setAttribute('aria-label', TYPES[type]?.label || type);
-  svg.append(use);
-  return svg;
-}
+const typeIcon = (type) => icon(type, TYPES[type]?.label || type);
 
 function pendingRow(item) {
   const title = noteTitle(item, new Date(item.createdAt));
@@ -258,6 +248,7 @@ function saveSettings(event) {
   $('settings').close();
   say('Ajustes guardados.', 'ok');
   syncer.sync();
+  if (!$('view-boveda').hidden) showView().then(reader.refresh);
 }
 
 // --- Arranque ---------------------------------------------------------------
@@ -274,16 +265,34 @@ function applyShare() {
 // --- Secciones ----------------------------------------------------------------
 const VIEWS = ['capturar', 'ultimas', 'boveda'];
 
-/** Muestra la sección que indica el `#` de la dirección, así funciona también el botón Atrás. */
-function showView() {
-  const hash = location.hash.slice(1);
-  const current = VIEWS.includes(hash) ? hash : VIEWS[0];
+function decode(path) {
+  try {
+    return decodeURIComponent(path);
+  } catch {
+    return path;
+  }
+}
+
+/**
+ * Muestra la sección que indica el `#` de la dirección, así funciona también el botón Atrás.
+ * En la bóveda va seguida de la ruta de la carpeta o de la nota: `#boveda/<ruta>`.
+ */
+async function showView() {
+  const { hash } = location;
+  const [name, ...path] = hash.slice(1).split('/');
+  const current = VIEWS.includes(name) ? name : VIEWS[0];
   for (const view of VIEWS) $(`view-${view}`).hidden = view !== current;
   for (const link of document.querySelectorAll('#nav a')) {
     if (link.hash === `#${current}`) link.setAttribute('aria-current', 'page');
     else link.removeAttribute('aria-current');
   }
-  window.scrollTo(0, 0);
+  if (current === 'boveda') await reader.show(decode(path.join('/')));
+  if (location.hash === hash) window.scrollTo(0, history.state?.y || 0);
+}
+
+/** Al salir por un enlace se apunta por dónde se iba, para volver al mismo sitio con el botón Atrás. */
+function rememberScroll(event) {
+  if (event.target.closest('a[href^="#"]')) history.replaceState({ y: window.scrollY }, '');
 }
 
 /** El teclado encoge la ventana: mientras está abierto, la barra se quita para dejar sitio. */
@@ -305,7 +314,13 @@ function init() {
   $('s-cancel').addEventListener('click', () => $('settings').close());
   $('retry').addEventListener('click', () => syncer.sync());
   $('configure').addEventListener('click', openSettings);
-  window.addEventListener('online', () => syncer.sync());
+  $('vault-configure').addEventListener('click', openSettings);
+  document.addEventListener('click', rememberScroll);
+  history.scrollRestoration = 'manual';
+  window.addEventListener('online', () => {
+    syncer.sync();
+    if (!$('view-boveda').hidden) reader.refresh();
+  });
   window.addEventListener('hashchange', showView);
   window.addEventListener('resize', hideNavWhileTyping);
   fillForm(load(KEY.draft, {}));
