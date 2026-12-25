@@ -68,6 +68,8 @@ test('buscar no distingue acentos, exige todas las palabras y pone antes los tí
   assert.equal(excerpt.find((x) => x.hit).text, 'supercomputación');
   const long = parseNote('a/b.md', `${'palabras '.repeat(20)}aguja en un pajar`);
   assert.equal(search([long], 'aguja')[0].excerpt[0].text.slice(0, 9), '…palabras');
+  const short = parseNote('a/b.md', '# Título\n\nVer [[Otra]] y **aguja**.\n\n![[Por temática.base#Arte]]\n');
+  assert.equal(search([short], 'aguja')[0].excerpt.map((x) => x.text).join(''), 'Título Ver Otra y aguja. Por temática.base#Arte');
   assert.deepEqual(highlight('Aña a', ['a']).filter((x) => x.hit).map((x) => x.text), ['A', 'a', 'a']);
 });
 

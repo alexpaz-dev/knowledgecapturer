@@ -27,16 +27,9 @@ Es una web app instalable (PWA), sin servidor, sin dependencias y sin compilaci�
 
 ## Leer la bóveda
 
-La sección **Bóveda** muestra las notas y permite marcarlas como revisadas.
+La sección **Bóveda** guarda una copia de las notas en el móvil, para leerlas y buscarlas sin conexión. Se recorre por carpetas, mapas de contenido y enlaces `[[…]]`, avisa de los artículos sin procesar y permite marcar notas como revisadas (`reviewed: true`), que es lo único que cambia en una nota.
 
-- **Copia en el móvil:** la primera vez descarga todas las notas y después solo las que cambian, así que se leen y se buscan sin conexión. Las imágenes se descargan al verlas y también quedan guardadas.
-- **Navegación** por carpetas, mapas de contenido y enlaces `[[…]]`. Los enlaces a la web se abren fuera de la app.
-- **Búsqueda** por título, alias y texto, sin distinguir acentos.
-- **Qué carpetas:** Sources, Knowledge, Projects, Reviews y Maps-of-Content. Del Inbox solo se abren las notas desde «Últimas capturas», que las encuentra aunque ya se hayan movido a otra carpeta. No se descargan plantillas ni configuración.
-- **Revisión:** las notas con `reviewed: false` aparecen en «Pendientes de revisar» y llevan al final el botón **Marcar como revisada**, que cambia solo esa propiedad, en un commit (`docs(sources):📝 mark "<título>" as reviewed`). Hace falta conexión. Si la nota ha cambiado en GitHub, primero se actualiza para que la leas otra vez.
-- **Artículos sin procesar:** avisa de los que siguen en `00 📥 Inbox/Articles` y de cuáles hay que procesar en el ordenador, con el motivo.
-
-Las vistas de Obsidian Bases (`.base`) no se pueden abrir. La excepción es la vista por temática que incrustan los mapas de contenido: en su lugar aparece la lista de notas de esa temática.
+La [guía de uso](docs/guia.md) explica cada pantalla.
 
 ## Úsala con tu bóveda
 

@@ -130,8 +130,9 @@ function excerpt(note, terms) {
   if (at === Infinity) return [];
   const from = Math.max(0, at - 50);
   const start = from && Math.min(at, note.body.slice(from, at).search(/\s/) + from + 1); // que no empiece a mitad de palabra
-  const text = note.body.slice(start, at + 110).replace(/[*`#]|\[\[|\]\]/g, '').replace(/\s+/g, ' ').trim();
-  return highlight(`${start ? '…' : ''}${text}…`, terms);
+  const end = at + 110;
+  const text = note.body.slice(start, end).replace(/[*`]|!?\[\[|\]\]|^#+ /gm, '').replace(/\s+/g, ' ').trim();
+  return highlight(`${start ? '…' : ''}${text}${end < note.body.length ? '…' : ''}`, terms);
 }
 
 /** Notas que contienen todas las palabras; primero las que las tienen en el título o en los alias. */
