@@ -332,8 +332,8 @@ nav [aria-current] svg { border-color: var(--ink); background: var(--gold); colo
 mark { background: #ecc04a; color: var(--ink); }
 
 .crumbs { display: flex; flex-wrap: wrap; margin: -14px 0 6px; font-size: 0.9375rem; }
-.crumbs a { display: inline-flex; align-items: center; min-height: 48px; }
-.crumbs a + a::before { content: "›"; padding: 0 8px; color: var(--muted); }
+.crumbs > * { display: inline-flex; align-items: center; min-height: 48px; }
+.crumbs > * + *::before { content: "›"; padding: 0 8px; color: var(--muted); }
 
 .card { margin: 0 0 18px; border: 1.5px solid var(--line); border-radius: 3px; background: var(--field); overflow-wrap: anywhere; }
 .card summary { padding: 11px 12px; color: var(--muted); font-size: 0.9375rem; cursor: pointer; }

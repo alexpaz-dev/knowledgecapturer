@@ -12,7 +12,7 @@ export function describe(status) {
 }
 
 /**
- * Crea el fichero de la captura con `request(ruta, opciones)`, que llama a la API del repositorio.
+ * Crea el fichero de la captura y devuelve su ruta. Usa `request(ruta, opciones)`, que llama a la API del repositorio.
  * Si el nombre ya existe, prueba con « 2», « 3»… salvo que el fichero sea esta misma captura:
  * pasa cuando GitHub la guardó pero la respuesta se perdió por el camino.
  */
@@ -27,17 +27,14 @@ export async function upload(item, { request, branch }) {
     const path = notePath(item.type, name, n);
     const url = `/contents/${encodePath(path)}`;
     const res = await request(url, { method: 'PUT', body });
-    if (res.status === 201) {
-      const data = await res.json();
-      return { path, url: data.content?.html_url || '' };
-    }
+    if (res.status === 201) return path;
     if (res.status === 409) continue; // la rama ha cambiado entre medias: se reintenta igual
     if (res.status === 422) {
       const { message = '' } = await res.json().catch(() => ({}));
       if (!/sha/i.test(message)) throw new GitHubError(`GitHub no acepta la captura: ${message || 'datos no válidos'}.`);
       const current = await request(`${url}?ref=${encodeURIComponent(branch)}`, { cache: 'no-store' });
       const file = current.ok ? await current.json() : {};
-      if ((file.content || '').replace(/\s/g, '') === encoded) return { path, url: file.html_url || '' };
+      if ((file.content || '').replace(/\s/g, '') === encoded) return path;
       n += 1; // ya existe otro fichero con ese nombre
       continue;
     }

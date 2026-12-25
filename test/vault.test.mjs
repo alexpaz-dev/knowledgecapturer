@@ -36,6 +36,13 @@ test('los enlaces encuentran la nota por nombre, ruta o sección, y las imágene
   assert.equal(vault.image('Foto 01.png'), 'abc');
 });
 
+test('una captura se abre en el Inbox o, si ya se ha procesado, en su nueva carpeta', () => {
+  assert.equal(vault.open('00 📥 Inbox/Articles/Pendiente.md').name, 'Pendiente');
+  assert.equal(vault.open('00 📥 Inbox/Articles/En primera fila.md').folder, '01 📚 Sources/News');
+  assert.equal(vault.open('01 📚 Sources/Books/En primera fila.md'), undefined); // solo vale para capturas
+  assert.equal(vault.open('00 📥 Inbox/Ideas/No existe.md'), undefined);
+});
+
 test('carpetas con su recuento y notas en orden natural', () => {
   const root = listFolder(vault.notes, '');
   assert.deepEqual(root.folders.map((f) => [f.emoji, f.name, f.count]), [['📚', 'Sources', 1], ['🧠', 'Knowledge', 3], ['🗺️', 'Maps-of-Content', 1]]);
@@ -101,6 +108,7 @@ const FILES = {
   '02 🧠 Knowledge/B.md': 'b1',
   '00 📥 Inbox/Articles/C.md': 'c1',
   '00 📥 Inbox/Ideas/D.md': 'd1',
+  '00 📥 Inbox/Daily/2026-12-24.md': 'i1',
   '06 🧩 Templates/E.md': 'e1',
   '99 ⚙️ System/F.md': 'f1',
   '.obsidian/app.json': 'g1',
@@ -112,10 +120,10 @@ test('pull descarga solo lo nuevo o cambiado, borra lo que ya no está y apunta 
   const db = fakeDb([{ path: '01 📚 Sources/News/A.md', sha: 'a1' }, { path: '02 🧠 Knowledge/B.md', sha: 'b1' }, { path: '02 🧠 Knowledge/Vieja.md', sha: 'v1' }]);
   const { request, calls } = fakeGitHub(FILES);
   await pull({ request, branch: 'main', db });
-  assert.deepEqual([...db.stores.notes.keys()].sort(), ['00 📥 Inbox/Articles/C.md', '01 📚 Sources/News/A.md', '02 🧠 Knowledge/B.md']);
+  assert.deepEqual([...db.stores.notes.keys()].sort(), ['00 📥 Inbox/Articles/C.md', '00 📥 Inbox/Ideas/D.md', '01 📚 Sources/News/A.md', '02 🧠 Knowledge/B.md']);
   assert.equal(db.stores.notes.get('01 📚 Sources/News/A.md').text, 'texto de a2');
   assert.equal(db.stores.notes.get('00 📥 Inbox/Articles/C.md').since, '2026-12-24T10:00:00Z');
-  assert.deepEqual(calls.filter((c) => c.includes('/blobs/')).sort(), ['/git/blobs/a2', '/git/blobs/c1']);
+  assert.deepEqual(calls.filter((c) => c.includes('/blobs/')).sort(), ['/git/blobs/a2', '/git/blobs/c1', '/git/blobs/d1']);
   assert.deepEqual(db.stores.meta.get('vault').images, { '07 📎 Attachments/Foto.png': 'abc' });
   assert.deepEqual([...db.stores.images.keys()], ['abc']);
   calls.length = 0;

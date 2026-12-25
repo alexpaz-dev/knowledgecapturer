@@ -32,7 +32,7 @@ La sección **Bóveda** solo lee: no crea ni modifica notas.
 - **Copia en el móvil:** la primera vez descarga todas las notas y después solo las que cambian, así que se leen y se buscan sin conexión. Las imágenes se descargan al verlas y también quedan guardadas.
 - **Navegación** por carpetas, mapas de contenido y enlaces `[[…]]`. Los enlaces a la web se abren fuera de la app.
 - **Búsqueda** por título, alias y texto, sin distinguir acentos.
-- **Qué carpetas:** Sources, Knowledge, Projects, Reviews y Maps-of-Content. No se descargan plantillas, configuración ni el resto del Inbox.
+- **Qué carpetas:** Sources, Knowledge, Projects, Reviews y Maps-of-Content. Del Inbox solo se abren las notas desde «Últimas capturas», que las encuentra aunque ya se hayan movido a otra carpeta. No se descargan plantillas ni configuración.
 - **Artículos sin procesar:** avisa de los que siguen en `00 📥 Inbox/Articles` y de cuáles hay que procesar en el ordenador, con el motivo.
 
 Las vistas de Obsidian Bases (`.base`) no se pueden abrir. La excepción es la vista por temática que incrustan los mapas de contenido: en su lugar aparece la lista de notas de esa temática.

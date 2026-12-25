@@ -1,6 +1,6 @@
 import { $, el, icon } from './dom.js';
-import { parseShare, noteTitle, TYPES, validate } from './lib.js';
-import { createReader } from './reader.js';
+import { notePath, noteTitle, parseShare, TYPES, validate } from './lib.js';
+import { createReader, noteHash } from './reader.js';
 import { createSync, describe, upload } from './sync.js';
 
 // Repositorio de la bóveda. En Ajustes solo se pide el token.
@@ -46,8 +46,7 @@ const syncer = createSync({
   updateQueue,
   ready: () => Boolean(token()),
   send: (item) => upload(item, { request: github, branch: VAULT.branch }),
-  onUploaded: (item, { path, url }) =>
-    addRecent({ type: item.type, name: path.split('/').pop().replace(/\.md$/, ''), url, at: new Date().toISOString() }),
+  onUploaded: (item, path) => addRecent({ type: item.type, name: path.split('/').pop().replace(/\.md$/, '') }),
   onChange: render,
 });
 
@@ -147,11 +146,9 @@ function pendingRow(item) {
     el('div', { className: 'actions' }, action('Editar', () => editPending(item)), action('Borrar', () => deletePending(item, title))));
 }
 
-function recentRow({ type, name, url }) {
-  return el('li', {}, typeIcon(type), url
-    ? el('a', { className: 'name', textContent: name, href: url, target: '_blank', rel: 'noopener' })
-    : el('span', { className: 'name', textContent: name }));
-}
+/** Abre la captura en la sección Bóveda, que la encuentra aunque ya se haya movido del Inbox. */
+const recentRow = ({ type, name }) =>
+  el('li', {}, typeIcon(type), el('a', { className: 'name', textContent: name, href: noteHash(notePath(type, name)) }));
 
 function render() {
   const q = queue();

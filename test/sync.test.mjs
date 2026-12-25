@@ -36,7 +36,7 @@ function fakeQueue(items, send) {
 
 test('upload añade « 2» si el nombre lo tiene otra nota', async () => {
   const repo = fakeRepo({ '00 📥 Inbox/Quick-Notes/A.md': toBase64('otra nota') });
-  const { path } = await upload(item('A'), { request: repo.request, branch: 'main' });
+  const path = await upload(item('A'), { request: repo.request, branch: 'main' });
   assert.equal(path, '00 📥 Inbox/Quick-Notes/A 2.md');
 });
 
@@ -50,7 +50,7 @@ test('upload no duplica la captura si se perdió la respuesta de GitHub', async 
     throw new TypeError('Failed to fetch');
   };
   await assert.rejects(upload(item('Año nuevo'), { request, branch: 'main' }), TypeError);
-  const { path } = await upload(item('Año nuevo'), { request, branch: 'main' });
+  const path = await upload(item('Año nuevo'), { request, branch: 'main' });
   assert.equal(path, '00 📥 Inbox/Quick-Notes/Año nuevo.md');
   assert.deepEqual(Object.keys(repo.files), [path]);
   assert.equal(repo.files[path], toBase64(buildNote(item('Año nuevo'), new Date('2026-12-24T10:00:00Z')).content));

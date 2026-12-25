@@ -1,10 +1,11 @@
 // Copia de la bóveda en el móvil: qué se descarga, cómo se lee y cómo se busca.
 // Sin DOM ni almacenamiento propio (se le pasan `request` y `db`), para poder probarla.
-import { INBOX } from './lib.js';
+import { INBOX, TYPES } from './lib.js';
 import { describe, GitHubError } from './sync.js';
 
 const ARTICLES = `${INBOX}/Articles/`;
 const READABLE = /^0[1-5] [^/]+\/.+\.md$/; // Sources, Knowledge, Projects, Reviews y Maps-of-Content
+const CAPTURES = Object.values(TYPES).map(({ folder }) => `${INBOX}/${folder}/`); // para abrir las últimas capturas
 const BY_TOPIC = /^0[1-3] /; // las carpetas de «Por temática.base»
 const IMAGE = /^07 [^/]+\/.+\.(png|jpe?g|gif|webp|svg)$/i;
 const FOR_THE_MAC = /^Pendiente de procesar en el Mac:\s*(.+)$/m; // lo escribe la Action de la bóveda
@@ -52,6 +53,7 @@ export function folderLabel(folder) {
 export function openVault(records, { at = 0, images = {} } = {}) {
   const all = records.map(({ path, text, since }) => ({ ...parseNote(path, text), since }));
   const notes = all.filter((n) => READABLE.test(n.path)).sort(byName);
+  const paths = new Map(all.map((n) => [n.path, n]));
   const names = new Map(notes.map((n) => [n.name.toLowerCase(), n]));
   const files = new Map(Object.entries(images).map(([path, sha]) => [path.normalize('NFC').split('/').pop().toLowerCase(), sha]));
   const clean = (target) => target.split('#')[0].trim().normalize('NFC').replace(/\.md$/, '').split('/').pop().toLowerCase();
@@ -60,6 +62,8 @@ export function openVault(records, { at = 0, images = {} } = {}) {
     notes,
     articles: all.filter((n) => n.path.startsWith(ARTICLES) && n.props.status === 'inbox').sort(byName),
     find: (target) => names.get(clean(target)),
+    // Al procesar una captura cambia de carpeta y casi siempre conserva el nombre.
+    open: (path) => paths.get(path) || (path.startsWith(`${INBOX}/`) ? names.get(clean(path)) : undefined),
     image: (target) => files.get(clean(target)),
   };
 }
@@ -163,7 +167,7 @@ export async function pull({ request, branch, db, onProgress = () => {} }) {
   const { tree, truncated } = await (await ask(request, `/git/trees/${branch}?recursive=1`, { cache: 'no-cache' })).json();
   if (truncated) throw new GitHubError('La bóveda es demasiado grande para leerla desde el móvil.');
   const files = tree.filter((f) => f.type === 'blob');
-  const wanted = files.filter((f) => READABLE.test(f.path) || (f.path.startsWith(ARTICLES) && f.path.endsWith('.md')));
+  const wanted = files.filter((f) => READABLE.test(f.path) || (f.path.endsWith('.md') && CAPTURES.some((folder) => f.path.startsWith(folder))));
   const images = Object.fromEntries(files.filter((f) => IMAGE.test(f.path)).map((f) => [f.path, f.sha]));
 
   const saved = new Map((await db.all('notes')).map((n) => [n.path, n.sha]));

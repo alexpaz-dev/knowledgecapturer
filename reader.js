@@ -1,7 +1,7 @@
 // Sección «Bóveda»: navegar por las carpetas, buscar y leer las notas guardadas en el móvil. Solo lee.
 import { $, el, icon } from './dom.js';
 import * as db from './db.js';
-import { encodePath } from './lib.js';
+import { encodePath, INBOX } from './lib.js';
 import { inline, parse, safeUrl } from './markdown.js';
 import { GitHubError } from './sync.js';
 import { articleState, asList, downloadImage, folderLabel, listFolder, notesByTopic, openVault, pull, search } from './vault.js';
@@ -27,14 +27,15 @@ const VALUES = {
 const ICONS = { article: 'article', book: 'article', video: 'article', idea: 'idea', project: 'idea' };
 
 const valueName = (key, value) => VALUES[key]?.[value] || value;
-const hashOf = (path) => `#boveda/${encodePath(path)}`;
-const noteLink = (note, ...content) => el('a', { href: hashOf(note.path) }, ...(content.length ? content : [note.name]));
+export const noteHash = (path) => `#boveda/${encodePath(path)}`;
+const noteLink = (note, ...content) => el('a', { href: noteHash(note.path) }, ...(content.length ? content : [note.name]));
 
 export function createReader({ request, branch, ready }) {
   let vault = null;
   let path = '';
   let running = null;
   let lastTry = 0;
+  let problem = ''; // por qué falló la última actualización
   let objectUrls = [];
 
   // --- Notas ------------------------------------------------------------------
@@ -122,12 +123,17 @@ export function createReader({ request, branch, ready }) {
     return el('ul', { className: 'list' },
       ...folders.map((f) => el('li', {},
         f.emoji ? el('span', { className: 'emoji', ariaHidden: 'true', textContent: f.emoji }) : icon('vault'),
-        el('a', { className: 'name', href: hashOf(f.path) }, el('span', { textContent: f.name }), el('small', { textContent: f.count === 1 ? '1 nota' : `${f.count} notas` })))),
+        el('a', { className: 'name', href: noteHash(f.path) }, el('span', { textContent: f.name }), el('small', { textContent: f.count === 1 ? '1 nota' : `${f.count} notas` })))),
       ...notes.map((n) => noteRow(n)));
   }
 
-  function crumbs(parts) {
-    const links = parts.map((_, i) => el('a', { href: hashOf(parts.slice(0, i + 1).join('/')), textContent: folderLabel(parts[i]).name }));
+  function crumbs(folder) {
+    const parts = folder ? folder.split('/') : [];
+    const links = parts.map((part, i) => {
+      const textContent = folderLabel(part).name;
+      // El Inbox no se puede recorrer: solo se abren sus notas desde las últimas capturas.
+      return parts[0] === INBOX ? el('span', { textContent }) : el('a', { textContent, href: noteHash(parts.slice(0, i + 1).join('/')) });
+    });
     return el('p', { className: 'crumbs' }, el('a', { href: '#boveda', textContent: 'Bóveda' }), ...links);
   }
 
@@ -166,13 +172,18 @@ export function createReader({ request, branch, ready }) {
     $('vault-refresh').hidden = !ready();
     renderArticles();
     if (!path) return $('vault-list').replaceChildren(...(vault.notes.length ? searchResults() : []));
-    const note = vault.notes.find((n) => n.path === path);
-    const parts = path.split('/');
-    if (note) $('vault-page').replaceChildren(crumbs(parts.slice(0, -1)), ...notePage(note));
-    else if (listFolder(vault.notes, path).folders.length || vault.notes.some((n) => n.folder === path)) {
-      $('vault-page').replaceChildren(crumbs(parts.slice(0, -1)), el('h2', { textContent: folderLabel(path).name }), folderPage(path));
-    } else $('vault-page').replaceChildren(crumbs([]), el('h2', { textContent: 'No encontrada' }), el('p', { className: 'empty', textContent: 'Esta nota ya no está en la bóveda, o ha cambiado de nombre o de carpeta.' }));
+    const note = vault.open(path);
+    if (note) $('vault-page').replaceChildren(crumbs(note.folder), ...notePage(note));
+    else if (isFolder()) $('vault-page').replaceChildren(crumbs(path.split('/').slice(0, -1).join('/')), el('h2', { textContent: folderLabel(path).name }), folderPage(path));
+    else {
+      notice('No encontrada', problem
+        ? `${problem} Esta nota todavía no se ha descargado en el móvil.`
+        : 'Esta nota ya no está en la bóveda, o ha cambiado de nombre o de carpeta.');
+    }
   }
+
+  const isFolder = () => vault.notes.some((n) => `${n.folder}/`.startsWith(`${path}/`));
+  const notice = (title, text) => $('vault-page').replaceChildren(crumbs(''), el('h2', { textContent: title }), el('p', { className: 'empty', textContent: text }));
 
   function status(message, kind = 'info') {
     $('vault-status').textContent = message;
@@ -188,10 +199,10 @@ export function createReader({ request, branch, ready }) {
 
   /** Vuelve a leer la copia. Si se está leyendo una nota que no ha cambiado, la página no se toca. */
   async function reload() {
-    const body = () => vault.notes.find((n) => n.path === path)?.body;
-    const before = body();
+    const before = vault.open(path);
     await load();
-    if (!before || body() !== before) render();
+    const now = vault.open(path);
+    if (!before || now?.path !== before.path || now.body !== before.body) render();
   }
 
   function explain(error) {
@@ -209,11 +220,13 @@ export function createReader({ request, branch, ready }) {
         downloaded = done;
         status(`Descargando notas: ${done} de ${total}`);
       } });
+      problem = '';
       await reload();
       status(updated());
     } catch (e) {
+      problem = explain(e);
       if (downloaded) await reload(); // lo que llegó antes del fallo ya se puede leer
-      status([explain(e), updated()].filter(Boolean).join(' '), e instanceof TypeError ? 'warn' : 'error');
+      status([problem, updated()].filter(Boolean).join(' '), e instanceof TypeError ? 'warn' : 'error');
     } finally {
       $('vault-refresh').disabled = false;
     }
@@ -235,13 +248,20 @@ export function createReader({ request, branch, ready }) {
     } catch {
       return status('Este navegador no deja guardar la bóveda en el móvil.', 'error');
     }
+    if (path && !isFolder() && !vault.open(path) && ready()) { // una captura reciente puede no estar aún en la copia
+      $('vault-home').hidden = $('articles').hidden = true;
+      $('vault-page').hidden = false;
+      notice('Buscando la nota…', 'Se está actualizando la copia de la bóveda.');
+      await refresh();
+      if (path !== target) return; // mientras tanto se ha abierto otra
+    }
     render();
     const title = path && $('vault-page').querySelector('h2');
     if (title) {
       title.tabIndex = -1;
       title.focus({ preventScroll: true }); // los lectores de pantalla siguen desde aquí
     }
-    if (!running && !$('vault-status').dataset.kind?.match(/warn|error/)) status(updated());
+    if (!running && !problem) status(updated());
     if (Date.now() - Math.max(vault.at, lastTry) > REFRESH_AFTER) refresh();
   }
 
