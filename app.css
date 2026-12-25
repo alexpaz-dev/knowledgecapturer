@@ -311,13 +311,17 @@ nav [aria-current] svg { border-color: var(--ink); background: var(--gold); colo
 .list .actions { grid-column: 2; margin-bottom: 8px; }
 .list p.name { margin: 0; }
 .list .emoji { font-size: 1.25rem; line-height: 1; }
-.list a.name:has(small) { text-decoration: none; }
-.list a.name > span { text-decoration: underline; }
+.list a.name:has(small) { flex-wrap: wrap; text-decoration: none; }
+.list a.name:has(small) > span { flex: 1 1 8rem; text-decoration: underline; } /* con letra grande, el dato baja de línea */
 .list a.name small { margin-left: auto; padding-left: 12px; color: var(--muted); font-size: 0.9375rem; white-space: nowrap; }
 #retry { width: 100%; margin-top: 16px; }
 .empty { margin: 0; color: var(--muted); text-align: center; }
 
 /* --- Bóveda --- */
+.list .name .to-review { color: var(--warn); font-weight: 700; }
+.review { margin-top: 28px; }
+.review button { width: 100%; }
+.review .result { margin-bottom: 0; text-align: center; }
 #search { margin-bottom: 8px; appearance: none; }
 #vault-empty { margin-top: 12px; }
 .update { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px; margin-top: 16px; }

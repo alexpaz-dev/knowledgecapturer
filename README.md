@@ -23,16 +23,17 @@ Es una web app instalable (PWA), sin servidor, sin dependencias y sin compilaci�
 - **Compartir desde Android:** una vez instalada, aparece en el menú «Compartir». Al compartir un enlace se abre con los datos rellenos y el tipo Artículo seleccionado.
 - **Sin conexión:** las capturas esperan en el móvil y se suben al recuperar la conexión. Mientras tanto se pueden editar o borrar.
 - **Borrador:** lo que estés escribiendo se conserva aunque se cierre la app.
-- **Sin sorpresas:** solo crea ficheros nuevos, con un commit por captura (`docs(inbox):📝 capture "<título>"`). Nunca modifica ni borra. Si el nombre ya existe, añade « 2», « 3»…
+- **Sin sorpresas:** cada captura es un fichero nuevo y un commit (`docs(inbox):📝 capture "<título>"`). Nunca borra, y en las notas que ya existen solo cambia la marca de revisada. Si el nombre ya existe, añade « 2», « 3»…
 
 ## Leer la bóveda
 
-La sección **Bóveda** solo lee: no crea ni modifica notas.
+La sección **Bóveda** muestra las notas y permite marcarlas como revisadas.
 
 - **Copia en el móvil:** la primera vez descarga todas las notas y después solo las que cambian, así que se leen y se buscan sin conexión. Las imágenes se descargan al verlas y también quedan guardadas.
 - **Navegación** por carpetas, mapas de contenido y enlaces `[[…]]`. Los enlaces a la web se abren fuera de la app.
 - **Búsqueda** por título, alias y texto, sin distinguir acentos.
 - **Qué carpetas:** Sources, Knowledge, Projects, Reviews y Maps-of-Content. Del Inbox solo se abren las notas desde «Últimas capturas», que las encuentra aunque ya se hayan movido a otra carpeta. No se descargan plantillas ni configuración.
+- **Revisión:** las notas con `reviewed: false` aparecen en «Pendientes de revisar» y llevan al final el botón **Marcar como revisada**, que cambia solo esa propiedad, en un commit (`docs(sources):📝 mark "<título>" as reviewed`). Hace falta conexión. Si la nota ha cambiado en GitHub, primero se actualiza para que la leas otra vez.
 - **Artículos sin procesar:** avisa de los que siguen en `00 📥 Inbox/Articles` y de cuáles hay que procesar en el ordenador, con el motivo.
 
 Las vistas de Obsidian Bases (`.base`) no se pueden abrir. La excepción es la vista por temática que incrustan los mapas de contenido: en su lugar aparece la lista de notas de esa temática.
@@ -71,7 +72,7 @@ HTML, CSS y JavaScript estándar. Solo hace falta Node para las pruebas.
 | `lib.js` | Formato de las notas, nombres, rutas y validación (lógica pura) |
 | `sync.js` | Subida a GitHub y cola de pendientes, sin interfaz |
 | `app.js` | Interfaz de captura, borrador, ajustes y navegación entre secciones |
-| `vault.js` | Descarga de la bóveda, carpetas, enlaces, búsqueda y artículos sin procesar, sin interfaz |
+| `vault.js` | Descarga de la bóveda, carpetas, enlaces, búsqueda, revisión y artículos sin procesar, sin interfaz |
 | `markdown.js` | Conversor de Markdown de Obsidian a un árbol de nodos |
 | `reader.js` | Interfaz de la sección Bóveda |
 | `db.js` | Copia de la bóveda en IndexedDB |

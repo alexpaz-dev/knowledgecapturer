@@ -1,6 +1,6 @@
 // Copia de la bóveda en el móvil: qué se descarga, cómo se lee y cómo se busca.
 // Sin DOM ni almacenamiento propio (se le pasan `request` y `db`), para poder probarla.
-import { INBOX, TYPES } from './lib.js';
+import { encodePath, INBOX, reviewMessage, toBase64, TYPES } from './lib.js';
 import { describe, GitHubError } from './sync.js';
 
 const ARTICLES = `${INBOX}/Articles/`;
@@ -49,9 +49,12 @@ export function folderLabel(folder) {
   return { emoji, name };
 }
 
-/** Prepara lo guardado en el móvil para navegar: notas, imágenes y artículos sin procesar. */
+/** Igual que «Pendientes de revisar.base»: Claude pone `reviewed: false` y solo el usuario lo cambia. */
+export const needsReview = ({ props }) => 'reviewed' in props && props.reviewed !== 'true';
+
+/** Prepara lo guardado en el móvil para navegar: notas, imágenes, artículos sin procesar y notas sin revisar. */
 export function openVault(records, { at = 0, images = {} } = {}) {
-  const all = records.map(({ path, text, since }) => ({ ...parseNote(path, text), since }));
+  const all = records.map(({ path, sha, text, since }) => ({ ...parseNote(path, text), sha, since }));
   const notes = all.filter((n) => READABLE.test(n.path)).sort(byName);
   const paths = new Map(all.map((n) => [n.path, n]));
   const names = new Map(notes.map((n) => [n.name.toLowerCase(), n]));
@@ -61,6 +64,7 @@ export function openVault(records, { at = 0, images = {} } = {}) {
     at,
     notes,
     articles: all.filter((n) => n.path.startsWith(ARTICLES) && n.props.status === 'inbox').sort(byName),
+    toReview: notes.filter(needsReview).sort((a, b) => (b.props.created || '').localeCompare(a.props.created || '')),
     find: (target) => names.get(clean(target)),
     // Al procesar una captura cambia de carpeta y casi siempre conserva el nombre.
     open: (path) => paths.get(path) || (path.startsWith(`${INBOX}/`) ? names.get(clean(path)) : undefined),
@@ -199,4 +203,27 @@ export async function pull({ request, branch, db, onProgress = () => {} }) {
   const shas = new Set(Object.values(images));
   for (const sha of await db.keys('images')) if (!shas.has(sha)) await db.remove('images', sha);
   await db.put('meta', { at: Date.now(), images }, 'vault');
+}
+
+// --- Revisión -------------------------------------------------------------------
+/** Pone `reviewed: true` en las propiedades y deja el resto del texto igual, carácter a carácter. */
+export function setReviewed(text) {
+  const [head = ''] = text.match(/^---\r?\n[^]*?\r?\n---(?=\r?\n|$)/) || [];
+  return head.replace(/^reviewed:[^\r\n]*/m, 'reviewed: true') + text.slice(head.length);
+}
+
+/**
+ * Marca una nota como revisada en GitHub y en la copia. Es lo único que la app cambia en una nota que ya existe.
+ * Se envía el `sha` de la versión leída: si la nota ha cambiado, GitHub rechaza el cambio.
+ */
+export async function markReviewed({ request, branch, db }, { path, name }) {
+  const record = await db.get('notes', path);
+  const text = setReviewed(record.text);
+  const scope = folderLabel(path.split('/')[0]).name.toLowerCase().split('-')[0];
+  const body = JSON.stringify({ message: reviewMessage(name, scope), content: toBase64(text), sha: record.sha, branch });
+  const res = await request(`/contents/${encodePath(path)}`, { method: 'PUT', body });
+  if (res.status === 409) throw new GitHubError('La bóveda acaba de cambiar en GitHub. Inténtalo de nuevo.');
+  if (!res.ok) throw new GitHubError(describe(res.status));
+  const { content } = await res.json();
+  await db.put('notes', { ...record, text, sha: content.sha });
 }

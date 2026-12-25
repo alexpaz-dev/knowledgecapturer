@@ -1,12 +1,16 @@
-// Sección «Bóveda»: navegar por las carpetas, buscar y leer las notas guardadas en el móvil. Solo lee.
+// Sección «Bóveda»: navegar por las carpetas, buscar y leer las notas guardadas en el móvil.
+// Lo único que cambia en una nota es marcarla como revisada.
 import { $, el, icon } from './dom.js';
 import * as db from './db.js';
 import { encodePath, INBOX } from './lib.js';
 import { inline, parse, safeUrl } from './markdown.js';
 import { GitHubError } from './sync.js';
-import { articleState, asList, downloadImage, folderLabel, listFolder, notesByTopic, openVault, pull, search } from './vault.js';
+import {
+  articleState, asList, downloadImage, folderLabel, listFolder, markReviewed, needsReview, notesByTopic, openVault, pull, search,
+} from './vault.js';
 
 const REFRESH_AFTER = 5 * 60 * 1000;
+const TO_REVIEW = 'revisar'; // `#boveda/revisar`: la lista de notas sin revisar
 const LABELS = {
   type: 'Tipo', title: 'Título original', author: 'Autor', source: 'Medio', url: 'Enlace', published: 'Publicada', created: 'Creada',
   period: 'Periodo', status: 'Estado', topics: 'Temática', tags: 'Etiquetas', aliases: 'Alias', sources: 'Fuentes', related: 'Relacionadas',
@@ -30,7 +34,8 @@ const valueName = (key, value) => VALUES[key]?.[value] || value;
 export const noteHash = (path) => `#boveda/${encodePath(path)}`;
 const noteLink = (note, ...content) => el('a', { href: noteHash(note.path) }, ...(content.length ? content : [note.name]));
 
-export function createReader({ request, branch, ready }) {
+/** `say` muestra un aviso y `onChange` se llama cada vez que cambia la copia de la bóveda. */
+export function createReader({ request, branch, ready, say, onChange }) {
   let vault = null;
   let path = '';
   let running = null;
@@ -111,19 +116,52 @@ export function createReader({ request, branch, ready }) {
   function notePage(note) {
     const content = parse(note.body);
     const heading = content[0]?.tag === 'h1' ? content.shift().children : [note.name];
-    return [el('h2', {}, ...heading.map((n) => toDom(n))), card(note), el('div', { className: 'prose' }, ...content.map((n) => toDom(n)))];
+    return [el('h2', {}, ...heading.map((n) => toDom(n))), card(note), el('div', { className: 'prose' }, ...content.map((n) => toDom(n))), reviewForm(note)];
+  }
+
+  // --- Revisión ---------------------------------------------------------------
+  function reviewForm(note) {
+    if (!needsReview(note) || !ready()) return '';
+    const button = el('button', { type: 'button', className: 'primary', textContent: 'Marcar como revisada', onclick: () => review(note, button) });
+    return el('div', { className: 'review' }, button, el('p', { className: 'result', role: 'status' }));
+  }
+
+  async function review(note, button) {
+    const here = path;
+    const tell = (message, kind = 'info') => {
+      const result = path === here && $('vault-page').querySelector('.review .result');
+      if (result) Object.assign(result, { textContent: message }).dataset.kind = kind;
+    };
+    button.disabled = true;
+    tell('Marcando…');
+    await refresh(); // así no se marca una versión distinta de la que se ha leído
+    const now = vault.open(note.path);
+    if (problem) tell(problem, 'error');
+    else if (now?.sha !== note.sha && (!now || needsReview(now))) tell('La nota ha cambiado en GitHub. Léela otra vez antes de marcarla.', 'warn');
+    else {
+      try {
+        if (needsReview(now)) await markReviewed({ request, branch, db }, now);
+        await reload();
+        say(`«${note.name}» marcada como revisada.`, 'ok');
+      } catch (e) {
+        tell(explain(e), 'error');
+      }
+    }
+    button.disabled = false;
   }
 
   // --- Listas -----------------------------------------------------------------
   const noteRow = (note, ...extra) => el('li', {}, icon(ICONS[note.props.type] || 'note'), el('div', {}, Object.assign(noteLink(note), { className: 'name' }), ...extra));
   const noteList = (notes) => el('ul', { className: 'list' }, ...notes.map((n) => noteRow(n)));
 
+  const groupRow = (image, name, count, target) => el('li', {}, image,
+    el('a', { className: 'name', href: noteHash(target) }, el('span', { textContent: name }), el('small', { textContent: count === 1 ? '1 nota' : `${count} notas` })));
+
   function folderPage(folder) {
     const { folders, notes } = listFolder(vault.notes, folder);
     return el('ul', { className: 'list' },
-      ...folders.map((f) => el('li', {},
-        f.emoji ? el('span', { className: 'emoji', ariaHidden: 'true', textContent: f.emoji }) : icon('vault'),
-        el('a', { className: 'name', href: noteHash(f.path) }, el('span', { textContent: f.name }), el('small', { textContent: f.count === 1 ? '1 nota' : `${f.count} notas` })))),
+      ...(!folder && vault.toReview.length ? [groupRow(icon('review'), 'Pendientes de revisar', vault.toReview.length, TO_REVIEW)] : []),
+      ...folders.map((f) => groupRow(f.emoji ? el('span', { className: 'emoji', ariaHidden: 'true', textContent: f.emoji }) : icon('vault'), f.name, f.count, f.path)),
       ...notes.map((n) => noteRow(n)));
   }
 
@@ -173,7 +211,10 @@ export function createReader({ request, branch, ready }) {
     renderArticles();
     if (!path) return $('vault-list').replaceChildren(...(vault.notes.length ? searchResults() : []));
     const note = vault.open(path);
-    if (note) $('vault-page').replaceChildren(crumbs(note.folder), ...notePage(note));
+    if (path === TO_REVIEW) {
+      if (vault.toReview.length) $('vault-page').replaceChildren(crumbs(''), el('h2', { textContent: 'Pendientes de revisar' }), noteList(vault.toReview));
+      else notice('Pendientes de revisar', 'No queda ninguna nota por revisar.');
+    } else if (note) $('vault-page').replaceChildren(crumbs(note.folder), ...notePage(note));
     else if (isFolder()) $('vault-page').replaceChildren(crumbs(path.split('/').slice(0, -1).join('/')), el('h2', { textContent: folderLabel(path).name }), folderPage(path));
     else {
       notice('No encontrada', problem
@@ -202,7 +243,8 @@ export function createReader({ request, branch, ready }) {
     const before = vault.open(path);
     await load();
     const now = vault.open(path);
-    if (!before || now?.path !== before.path || now.body !== before.body) render();
+    if (!before || now?.path !== before.path || now.sha !== before.sha) render();
+    onChange();
   }
 
   function explain(error) {
@@ -240,6 +282,19 @@ export function createReader({ request, branch, ready }) {
     return running;
   }
 
+  const isOld = () => Date.now() - Math.max(vault.at, lastTry) > REFRESH_AFTER;
+
+  /** Para la lista de últimas capturas: deja lista la copia y la actualiza si tiene ya un rato. */
+  async function prepare() {
+    try {
+      if (!vault) await load();
+    } catch {
+      return; // sin la copia, la lista sale igual pero sin señalar las que faltan por revisar
+    }
+    onChange();
+    if (isOld()) refresh();
+  }
+
   /** Muestra una carpeta o una nota ('' es la portada) y, si la copia tiene ya un rato, busca cambios. */
   async function show(target) {
     path = target;
@@ -248,7 +303,7 @@ export function createReader({ request, branch, ready }) {
     } catch {
       return status('Este navegador no deja guardar la bóveda en el móvil.', 'error');
     }
-    if (path && !isFolder() && !vault.open(path) && ready()) { // una captura reciente puede no estar aún en la copia
+    if (path && path !== TO_REVIEW && !isFolder() && !vault.open(path) && ready()) { // una captura reciente puede no estar aún en la copia
       $('vault-home').hidden = $('articles').hidden = true;
       $('vault-page').hidden = false;
       notice('Buscando la nota…', 'Se está actualizando la copia de la bóveda.');
@@ -262,10 +317,18 @@ export function createReader({ request, branch, ready }) {
       title.focus({ preventScroll: true }); // los lectores de pantalla siguen desde aquí
     }
     if (!running && !problem) status(updated());
-    if (Date.now() - Math.max(vault.at, lastTry) > REFRESH_AFTER) refresh();
+    if (isOld()) refresh();
   }
 
   $('search').addEventListener('input', () => render());
   $('vault-refresh').addEventListener('click', refresh);
-  return { show, refresh };
+  return {
+    show,
+    refresh,
+    prepare,
+    needsReview: (target) => {
+      const note = vault?.open(target);
+      return Boolean(note && needsReview(note));
+    },
+  };
 }

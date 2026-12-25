@@ -1,6 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { articleState, folderLabel, highlight, listFolder, notesByTopic, openVault, parseNote, pull, search } from '../vault.js';
+import {
+  articleState, folderLabel, highlight, listFolder, markReviewed, notesByTopic, openVault, parseNote, pull, search, setReviewed,
+} from '../vault.js';
 import { GitHubError } from '../sync.js';
 
 const note = (path, props = '', body = '') => ({ path, sha: path, text: `---\n${props}\n---\n${body}` });
@@ -85,6 +87,7 @@ function fakeDb(notes = []) {
   return {
     stores,
     all: async (s) => [...stores[s].values()],
+    get: async (s, key) => stores[s].get(key),
     keys: async (s) => [...stores[s].keys()],
     put: async (s, value, key) => stores[s].set(key ?? value.path, value),
     remove: async (s, key) => stores[s].delete(key),
@@ -137,4 +140,47 @@ test('si la descarga falla a medias, lo guardado se conserva y no se borra nada'
   await assert.rejects(pull({ request, branch: 'main', db }), GitHubError);
   assert.ok(db.stores.notes.has('02 🧠 Knowledge/Vieja.md'));
   assert.equal(db.stores.meta.size, 0);
+});
+
+// --- Revisión ---
+test('setReviewed solo cambia esa propiedad y conserva el resto carácter a carácter', () => {
+  const text = '---\r\ntype: article\r\nreviewed: false\r\ntags: []\r\n---\r\n# A\r\n\r\nreviewed: false\r\n\r\n---\r\nfin  ';
+  assert.equal(setReviewed(text), text.replace('reviewed: false', 'reviewed: true'));
+  assert.equal(setReviewed('---\nreviewed:\n---\n'), '---\nreviewed: true\n---\n');
+  assert.equal(setReviewed('# Sin propiedades\n\nreviewed: false\n'), '# Sin propiedades\n\nreviewed: false\n');
+});
+
+test('pendientes de revisar: las que tienen `reviewed` sin marcar, primero las más nuevas', () => {
+  const { toReview } = openVault([
+    note('01 📚 Sources/A.md', 'created: 2026-12-20\nreviewed: false'), note('02 🧠 Knowledge/B.md', 'created: 2026-12-24\nreviewed:'),
+    note('02 🧠 Knowledge/C.md', 'created: 2026-12-25\nreviewed: true'), note('02 🧠 Knowledge/D.md', 'created: 2026-12-25'),
+    note('00 📥 Inbox/Articles/E.md', 'reviewed: false'),
+  ]);
+  assert.deepEqual(toReview.map((n) => n.name), ['B', 'A']);
+});
+
+test('markReviewed sube la nota con el sha que se ha leído y actualiza la copia', async () => {
+  const path = '05 🗺️ Maps-of-Content/IA.md';
+  const text = '---\nreviewed: false\n---\n# IA ñ 🧠\n';
+  const db = fakeDb([{ path, sha: 'v1', text }]);
+  let sent;
+  const request = async (url, { method, body }) => {
+    sent = { url, method, ...JSON.parse(body) };
+    return Response.json({ content: { sha: 'v2' } });
+  };
+  await markReviewed({ request, branch: 'main', db }, { path, name: 'IA' });
+  const expected = text.replace('false', 'true');
+  assert.equal(decodeURIComponent(sent.url), `/contents/${path}`);
+  assert.deepEqual([sent.method, sent.sha, sent.branch, sent.message], ['PUT', 'v1', 'main', 'docs(maps):📝 mark "IA" as reviewed']);
+  assert.equal(Buffer.from(sent.content, 'base64').toString(), expected);
+  assert.deepEqual(db.stores.notes.get(path), { path, sha: 'v2', text: expected });
+});
+
+test('si GitHub rechaza la marca, la copia no cambia', async () => {
+  const record = { path: '01 📚 Sources/A.md', sha: 'v1', text: '---\nreviewed: false\n---\n' };
+  for (const [status, message] of [[409, /acaba de cambiar/], [403, /permiso de escritura/]]) {
+    const db = fakeDb([record]);
+    await assert.rejects(markReviewed({ request: async () => new Response('{}', { status }), branch: 'main', db }, { ...record, name: 'A' }), message);
+    assert.deepEqual(db.stores.notes.get(record.path), record);
+  }
 });

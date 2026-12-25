@@ -50,7 +50,7 @@ const syncer = createSync({
   onChange: render,
 });
 
-const reader = createReader({ request: github, branch: VAULT.branch, ready: () => Boolean(token()) });
+const reader = createReader({ request: github, branch: VAULT.branch, ready: () => Boolean(token()), say, onChange: render });
 
 // --- Borrador -----------------------------------------------------------------
 // Lo que se está escribiendo se guarda en cada cambio, para no perderlo si la página se cierra.
@@ -147,8 +147,12 @@ function pendingRow(item) {
 }
 
 /** Abre la captura en la sección Bóveda, que la encuentra aunque ya se haya movido del Inbox. */
-const recentRow = ({ type, name }) =>
-  el('li', {}, typeIcon(type), el('a', { className: 'name', textContent: name, href: noteHash(notePath(type, name)) }));
+function recentRow({ type, name }) {
+  const path = notePath(type, name);
+  return el('li', {}, typeIcon(type), el('a', { className: 'name', href: noteHash(path) },
+    el('span', { textContent: name }),
+    ...(reader.needsReview(path) ? [el('small', { className: 'to-review', textContent: 'Por revisar' })] : [])));
+}
 
 function render() {
   const q = queue();
@@ -283,6 +287,7 @@ async function showView() {
     if (link.hash === `#${current}`) link.setAttribute('aria-current', 'page');
     else link.removeAttribute('aria-current');
   }
+  if (current === 'ultimas' && load(KEY.recent, []).length) reader.prepare();
   if (current === 'boveda') await reader.show(decode(path.join('/')));
   if (location.hash === hash) window.scrollTo(0, history.state?.y || 0);
 }
