@@ -123,7 +123,7 @@ export function encodePath(path) {
 // Mensajes de commit con la convención de la bóveda (Conventional Commits + gitmoji).
 const quoted = (title) => `"${(title.length > 60 ? title.slice(0, 57).trimEnd() + '...' : title).replace(/"/g, "'")}"`;
 export const commitMessage = (title) => `docs(inbox):📝 capture ${quoted(title)}`;
-export const reviewMessage = (title, scope) => `docs(${scope}):📝 mark ${quoted(title)} as reviewed`;
+export const markMessage = (title, scope, mark) => `docs(${scope}):📝 mark ${quoted(title)} as ${mark}`;
 
 /** Base64 de un texto UTF-8 (btoa solo admite Latin-1). */
 export function toBase64(str) {

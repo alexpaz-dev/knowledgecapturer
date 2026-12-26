@@ -23,11 +23,11 @@ Es una web app instalable (PWA), sin servidor, sin dependencias y sin compilaci�
 - **Compartir desde Android:** una vez instalada, aparece en el menú «Compartir». Al compartir un enlace se abre con los datos rellenos y el tipo Artículo seleccionado.
 - **Sin conexión:** las capturas esperan en el móvil y se suben al recuperar la conexión. Mientras tanto se pueden editar o borrar.
 - **Borrador:** lo que estés escribiendo se conserva aunque se cierre la app.
-- **Sin sorpresas:** cada captura es un fichero nuevo y un commit (`docs(inbox):📝 capture "<título>"`). Nunca borra, y en las notas que ya existen solo cambia la marca de revisada. Si el nombre ya existe, añade « 2», « 3»…
+- **Sin sorpresas:** cada captura es un fichero nuevo y un commit (`docs(inbox):📝 capture "<título>"`). Nunca borra, y en las notas que ya existen solo cambia dos marcas: la de revisada y la de vigente. Si el nombre ya existe, añade « 2», « 3»…
 
 ## Leer la bóveda
 
-La sección **Bóveda** guarda una copia de las notas en el móvil, para leerlas y buscarlas sin conexión. Se recorre por carpetas, mapas de contenido y enlaces `[[…]]`, avisa de los artículos sin procesar y permite marcar notas como revisadas (`reviewed: true`), que es lo único que cambia en una nota.
+La sección **Bóveda** guarda una copia de las notas en el móvil, para leerlas y buscarlas sin conexión. Se recorre por carpetas, mapas de contenido y enlaces `[[…]]`, avisa de los artículos sin procesar y permite marcar notas como revisadas (`reviewed: true`) y pasar conceptos de borrador a vigente (`status: active`). Es lo único que cambia en una nota.
 
 La [guía de uso](docs/guia.md) explica cada pantalla.
 
@@ -65,7 +65,7 @@ HTML, CSS y JavaScript estándar. Solo hace falta Node para las pruebas.
 | `lib.js` | Formato de las notas, nombres, rutas y validación (lógica pura) |
 | `sync.js` | Subida a GitHub y cola de pendientes, sin interfaz |
 | `app.js` | Interfaz de captura, borrador, ajustes y navegación entre secciones |
-| `vault.js` | Descarga de la bóveda, carpetas, enlaces, búsqueda, revisión y artículos sin procesar, sin interfaz |
+| `vault.js` | Descarga de la bóveda, carpetas, enlaces, búsqueda, cambios en las notas y artículos sin procesar, sin interfaz |
 | `markdown.js` | Conversor de Markdown de Obsidian a un árbol de nodos |
 | `reader.js` | Interfaz de la sección Bóveda |
 | `db.js` | Copia de la bóveda en IndexedDB |

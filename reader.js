@@ -1,16 +1,27 @@
 // Sección «Bóveda»: navegar por las carpetas, buscar y leer las notas guardadas en el móvil.
-// Lo único que cambia en una nota es marcarla como revisada.
+// En una nota solo cambia dos marcas: si está revisada y, en un concepto, si pasa de borrador a vigente.
 import { $, el, icon } from './dom.js';
 import * as db from './db.js';
 import { encodePath, INBOX } from './lib.js';
 import { inline, parse, safeUrl } from './markdown.js';
 import { GitHubError } from './sync.js';
 import {
-  articleState, asList, downloadImage, folderLabel, listFolder, markReviewed, needsReview, notesByTopic, openVault, pull, search,
+  articleState, asList, changeNote, CHANGES, downloadImage, folderLabel, listFolder, needsReview, notesByTopic, openVault, pull, search,
 } from './vault.js';
 
 const REFRESH_AFTER = 5 * 60 * 1000;
-const TO_REVIEW = 'revisar'; // `#boveda/revisar`: la lista de notas sin revisar
+// Listas de la portada que no son carpetas, por su dirección: `#boveda/revisar`.
+const LISTS = {
+  revisar: { title: 'Pendientes de revisar', icon: 'review', notes: (vault) => vault.toReview, empty: 'No queda ninguna nota por revisar.' },
+  borradores: {
+    title: 'Conceptos en borrador', icon: 'note', notes: (vault) => vault.drafts, empty: 'No queda ningún concepto en borrador.',
+    flag: (note) => (needsReview(note) ? 'Por revisar' : ''), // esos hay que revisarlos antes de pasarlos a vigentes
+  },
+};
+const ACTIONS = { // los `CHANGES` de vault.js, tal como se ven en la nota
+  review: { label: 'Marcar como revisada', done: 'marcada como revisada' },
+  activate: { label: 'Pasar a vigente', done: 'pasa a estar vigente' },
+};
 const LABELS = {
   type: 'Tipo', title: 'Título original', author: 'Autor', source: 'Medio', url: 'Enlace', published: 'Publicada', created: 'Creada',
   period: 'Periodo', status: 'Estado', topics: 'Temática', tags: 'Etiquetas', aliases: 'Alias', sources: 'Fuentes', related: 'Relacionadas',
@@ -116,33 +127,38 @@ export function createReader({ request, branch, ready, say, onChange }) {
   function notePage(note) {
     const content = parse(note.body);
     const heading = content[0]?.tag === 'h1' ? content.shift().children : [note.name];
-    return [el('h2', {}, ...heading.map((n) => toDom(n))), card(note), el('div', { className: 'prose' }, ...content.map((n) => toDom(n))), reviewForm(note)];
+    return [el('h2', {}, ...heading.map((n) => toDom(n))), card(note), el('div', { className: 'prose' }, ...content.map((n) => toDom(n))), changeForm(note)];
   }
 
-  // --- Revisión ---------------------------------------------------------------
-  function reviewForm(note) {
-    if (!needsReview(note) || !ready()) return '';
-    const button = el('button', { type: 'button', className: 'primary', textContent: 'Marcar como revisada', onclick: () => review(note, button) });
-    return el('div', { className: 'review' }, button, el('p', { className: 'result', role: 'status' }));
+  // --- Cambios en la nota -----------------------------------------------------
+  function changeForm(note) {
+    const change = Object.keys(CHANGES).find((name) => CHANGES[name].applies(note));
+    if (!change || !ready()) return '';
+    const button = el('button', { type: 'button', className: 'primary', textContent: ACTIONS[change].label, onclick: () => apply(change, note, button) });
+    return el('div', { className: 'change' }, button, el('p', { className: 'result', role: 'status' }));
   }
 
-  async function review(note, button) {
+  async function apply(change, note, button) {
+    const { key, value } = CHANGES[change];
     const here = path;
     const tell = (message, kind = 'info') => {
-      const result = path === here && $('vault-page').querySelector('.review .result');
+      if (path !== here) return;
+      const result = $('vault-page').querySelector('.change .result');
       if (result) Object.assign(result, { textContent: message }).dataset.kind = kind;
+      else say(message, kind); // al releerla, la nota ya no tiene botón
     };
     button.disabled = true;
-    tell('Marcando…');
-    await refresh(); // así no se marca una versión distinta de la que se ha leído
+    tell('Guardando…');
+    await refresh(); // así no se cambia una versión distinta de la que se ha leído
     const now = vault.open(note.path);
+    const done = now?.props[key] === value; // ya se había hecho en el Mac
     if (problem) tell(problem, 'error');
-    else if (now?.sha !== note.sha && (!now || needsReview(now))) tell('La nota ha cambiado en GitHub. Léela otra vez antes de marcarla.', 'warn');
+    else if (now?.sha !== note.sha && !done) tell('La nota ha cambiado en GitHub. Léela otra vez antes de marcarla.', 'warn');
     else {
       try {
-        if (needsReview(now)) await markReviewed({ request, branch, db }, now);
+        if (!done) await changeNote({ request, branch, db }, now, CHANGES[change]);
         await reload();
-        say(`«${note.name}» marcada como revisada.`, 'ok');
+        say(`«${note.name}» ${ACTIONS[change].done}.`, 'ok');
       } catch (e) {
         tell(explain(e), 'error');
       }
@@ -151,8 +167,10 @@ export function createReader({ request, branch, ready, say, onChange }) {
   }
 
   // --- Listas -----------------------------------------------------------------
-  const noteRow = (note, ...extra) => el('li', {}, icon(ICONS[note.props.type] || 'note'), el('div', {}, Object.assign(noteLink(note), { className: 'name' }), ...extra));
-  const noteList = (notes) => el('ul', { className: 'list' }, ...notes.map((n) => noteRow(n)));
+  const flagged = (note, flag) => [el('span', { textContent: note.name }), el('small', { className: 'to-review', textContent: flag })];
+  const noteRow = (note, { flag = '', below = '' } = {}) => el('li', {}, icon(ICONS[note.props.type] || 'note'),
+    el('div', {}, Object.assign(noteLink(note, ...(flag ? flagged(note, flag) : [])), { className: 'name' }), below));
+  const noteList = (notes, flag = () => '') => el('ul', { className: 'list' }, ...notes.map((n) => noteRow(n, { flag: flag(n) })));
 
   const groupRow = (image, name, count, target) => el('li', {}, image,
     el('a', { className: 'name', href: noteHash(target) }, el('span', { textContent: name }), el('small', { textContent: count === 1 ? '1 nota' : `${count} notas` })));
@@ -160,7 +178,8 @@ export function createReader({ request, branch, ready, say, onChange }) {
   function folderPage(folder) {
     const { folders, notes } = listFolder(vault.notes, folder);
     return el('ul', { className: 'list' },
-      ...(!folder && vault.toReview.length ? [groupRow(icon('review'), 'Pendientes de revisar', vault.toReview.length, TO_REVIEW)] : []),
+      ...Object.entries(folder ? {} : LISTS).map(([target, list]) => [target, list, list.notes(vault).length]).filter(([, , count]) => count)
+        .map(([target, list, count]) => groupRow(icon(list.icon), list.title, count, target)),
       ...folders.map((f) => groupRow(f.emoji ? el('span', { className: 'emoji', ariaHidden: 'true', textContent: f.emoji }) : icon('vault'), f.name, f.count, f.path)),
       ...notes.map((n) => noteRow(n)));
   }
@@ -182,8 +201,9 @@ export function createReader({ request, branch, ready, say, onChange }) {
     const count = found.length === 1 ? '1 nota encontrada' : `${found.length} notas encontradas`;
     return [
       el('p', { className: 'empty', textContent: found.length ? count : `Ninguna nota contiene «${query}».` }),
-      el('ul', { className: 'list' }, ...found.map(({ note, excerpt }) => noteRow(note,
-        el('p', { className: 'excerpt' }, ...(excerpt.length ? excerpt.map((x) => (x.hit ? el('mark', { textContent: x.text }) : x.text)) : [folderLabel(note.folder).name]))))),
+      el('ul', { className: 'list' }, ...found.map(({ note, excerpt }) => noteRow(note, {
+        below: el('p', { className: 'excerpt' }, ...(excerpt.length ? excerpt.map((x) => (x.hit ? el('mark', { textContent: x.text }) : x.text)) : [folderLabel(note.folder).name])),
+      }))),
     ];
   }
 
@@ -211,9 +231,11 @@ export function createReader({ request, branch, ready, say, onChange }) {
     renderArticles();
     if (!path) return $('vault-list').replaceChildren(...(vault.notes.length ? searchResults() : []));
     const note = vault.open(path);
-    if (path === TO_REVIEW) {
-      if (vault.toReview.length) $('vault-page').replaceChildren(crumbs(''), el('h2', { textContent: 'Pendientes de revisar' }), noteList(vault.toReview));
-      else notice('Pendientes de revisar', 'No queda ninguna nota por revisar.');
+    const list = LISTS[path];
+    if (list) {
+      const notes = list.notes(vault);
+      if (notes.length) $('vault-page').replaceChildren(crumbs(''), el('h2', { textContent: list.title }), noteList(notes, list.flag));
+      else notice(list.title, list.empty);
     } else if (note) $('vault-page').replaceChildren(crumbs(note.folder), ...notePage(note));
     else if (isFolder()) $('vault-page').replaceChildren(crumbs(path.split('/').slice(0, -1).join('/')), el('h2', { textContent: folderLabel(path).name }), folderPage(path));
     else {
@@ -303,7 +325,7 @@ export function createReader({ request, branch, ready, say, onChange }) {
     } catch {
       return status('Este navegador no deja guardar la bóveda en el móvil.', 'error');
     }
-    if (path && path !== TO_REVIEW && !isFolder() && !vault.open(path) && ready()) { // una captura reciente puede no estar aún en la copia
+    if (path && !LISTS[path] && !isFolder() && !vault.open(path) && ready()) { // una captura reciente puede no estar aún en la copia
       $('vault-home').hidden = $('articles').hidden = true;
       $('vault-page').hidden = false;
       notice('Buscando la nota…', 'Se está actualizando la copia de la bóveda.');

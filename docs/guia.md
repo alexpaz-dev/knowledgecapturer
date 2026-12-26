@@ -31,13 +31,14 @@ Lo que escribes se conserva aunque cierres la app. Si no hay conexión, la captu
 
 ### La portada
 
-<img src="guia-portada.webp" alt="Portada de la sección Bóveda, con cinco elementos numerados: el aviso de artículos sin procesar, el buscador, Pendientes de revisar, las carpetas y el botón Actualizar" width="300" align="right">
+<img src="guia-portada.webp" alt="Portada de la sección Bóveda, con seis elementos numerados: el aviso de artículos sin procesar, el buscador, Pendientes de revisar, Conceptos en borrador, las carpetas y el botón Actualizar" width="300" align="right">
 
 1. **Artículos sin procesar.** Los que has guardado y aún no tienen resumen. Tócalo para ver cuáles son. Los que dicen «Para el Mac» no se han podido procesar solos: hay que hacerlo en el ordenador, y se indica el motivo. Si no hay ninguno, el aviso no aparece.
 2. **Buscador.** Busca en los títulos, los alias y el texto de todas las notas. Da igual escribir con acentos o sin ellos.
 3. **Pendientes de revisar.** Las notas escritas o modificadas por Claude que aún no has leído, con las más nuevas primero.
-4. **Las carpetas**, con el número de notas de cada una. Las vacías no aparecen.
-5. **La fecha de la copia.** Las notas están guardadas en el móvil. La copia se pone al día sola al entrar, si han pasado más de cinco minutos. Pulsa **Actualizar** si acabas de cambiar algo en el ordenador y quieres verlo ya.
+4. **Conceptos en borrador.** Los que aún no has dado por buenos, con los más nuevos primero. «Por revisar» indica que todavía no has leído esa versión.
+5. **Las carpetas**, con el número de notas de cada una. Las vacías no aparecen.
+6. **La fecha de la copia.** Las notas están guardadas en el móvil. La copia se pone al día sola al entrar, si han pasado más de cinco minutos. Pulsa **Actualizar** si acabas de cambiar algo en el ordenador y quieres verlo ya.
 
 <br clear="both">
 
@@ -64,11 +65,13 @@ La bandeja de entrada (*Inbox*) no está entre las carpetas. Lo que hayas captur
 3. **El contenido**, con sus apartados, listas, tablas e imágenes.
 4. **Un enlace a otra nota.** Se abre aquí mismo, y con el botón **Atrás** vuelves al punto donde estabas leyendo.
 5. **Un enlace a la web.** Se abre fuera de la app.
-6. **Marcar como revisada.** Aparece solo en las notas pendientes de revisar. Púlsalo cuando la hayas leído y estés de acuerdo con lo que dice.
+6. **Marcar como revisada.** Aparece solo en las notas pendientes de revisar. Púlsalo cuando la hayas leído y estés de acuerdo con lo que dice. Si es un concepto en borrador, después aparece en su lugar **Pasar a vigente**.
 
 Un texto gris con subrayado de puntos es un enlace a una nota que no se puede abrir en el móvil o que no existe.
 
-**Al marcar una nota** solo cambia esa propiedad: el texto se queda igual. Necesitas conexión. Si la nota ha cambiado en el ordenador mientras tanto, la app te enseña la versión nueva para que la leas antes de marcarla. No hay botón para deshacerlo: se cambia en Obsidian, poniendo `reviewed` en `false`.
+**Revisada y vigente no son lo mismo.** «Revisada» quiere decir que has leído lo que escribió Claude y es correcto. «Vigente», que das el concepto por bueno y cuentas con él. Puedes revisar un concepto y dejarlo en borrador hasta que esté más completo.
+
+**Al pulsar uno de los dos botones** solo cambia esa propiedad: el texto se queda igual. Necesitas conexión. Si la nota ha cambiado en el ordenador mientras tanto, la app te enseña la versión nueva para que la leas antes de marcarla. No hay botón para deshacerlo: se cambia en Obsidian, poniendo `reviewed` en `false` o `status` en `draft`.
 
 <br clear="both">
 
@@ -88,7 +91,7 @@ Un texto gris con subrayado de puntos es un enlace a una nota que no se puede ab
 | --- | --- |
 | Leer y buscar todas las notas descargadas | Descargar notas nuevas o cambiadas |
 | Ver las imágenes que ya hayas abierto antes | Ver una imagen por primera vez |
-| Capturar: se sube más tarde | Marcar una nota como revisada |
+| Capturar: se sube más tarde | Marcar una nota como revisada o pasarla a vigente |
 
 La primera vez, entra en **Bóveda** con conexión y espera a que aparezca «Copia del…».
 
@@ -100,7 +103,7 @@ La primera vez, entra en **Bóveda** con conexión y espera a que aparezca «Cop
 | «El token no es válido o ha caducado» | Crea otro en GitHub y pégalo en **Ajustes** |
 | «No encontrada» | La nota se ha borrado, o ha cambiado de nombre o de carpeta. Búscala por su texto |
 | «Sin conexión con GitHub» | Puedes seguir leyendo la copia. Vuelve a intentarlo cuando tengas conexión |
-| «La nota ha cambiado en GitHub» | Ya estás viendo la versión nueva: léela y vuelve a marcarla |
+| «La nota ha cambiado en GitHub» | Ya estás viendo la versión nueva: léela y vuelve a pulsar el botón, si sigue ahí |
 | La app no muestra una novedad | Ciérrala del todo y vuelve a abrirla |
 
 ## Qué no se puede hacer desde el móvil

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  buildNote, commitMessage, encodePath, notePath, noteTitle, parseShare, reviewMessage, safeName, toBase64, validate,
+  buildNote, commitMessage, encodePath, markMessage, notePath, noteTitle, parseShare, safeName, toBase64, validate,
 } from '../lib.js';
 
 const NOW = new Date(2026, 11, 22, 10, 30); // 22-12-2026, hora local
@@ -97,7 +97,7 @@ test('notePath y encodePath construyen la ruta del Inbox', () => {
 test('commitMessage sigue la convención y acorta títulos largos', () => {
   assert.equal(commitMessage('Hola "mundo"'), 'docs(inbox):📝 capture "Hola \'mundo\'"');
   assert.ok(commitMessage('x'.repeat(80)).endsWith('..."'));
-  assert.equal(reviewMessage('Año "nuevo"', 'sources'), 'docs(sources):📝 mark "Año \'nuevo\'" as reviewed');
+  assert.equal(markMessage('Año "nuevo"', 'sources', 'reviewed'), 'docs(sources):📝 mark "Año \'nuevo\'" as reviewed');
 });
 
 test('toBase64 conserva UTF-8', () => {

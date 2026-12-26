@@ -319,9 +319,9 @@ nav [aria-current] svg { border-color: var(--ink); background: var(--gold); colo
 
 /* --- Bóveda --- */
 .list .name .to-review { color: var(--warn); font-weight: 700; }
-.review { margin-top: 28px; }
-.review button { width: 100%; }
-.review .result { margin-bottom: 0; text-align: center; }
+.change { margin-top: 28px; }
+.change button { width: 100%; }
+.change .result { margin-bottom: 0; text-align: center; }
 #search { margin-bottom: 8px; appearance: none; }
 #vault-empty { margin-top: 12px; }
 .update { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px; margin-top: 16px; }

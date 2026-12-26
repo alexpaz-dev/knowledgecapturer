@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  articleState, folderLabel, highlight, listFolder, markReviewed, notesByTopic, openVault, parseNote, pull, search, setReviewed,
+  articleState, changeNote, CHANGES, folderLabel, highlight, listFolder, notesByTopic, openVault, parseNote, pull, search, setProperty,
 } from '../vault.js';
 import { GitHubError } from '../sync.js';
 
@@ -145,11 +145,12 @@ test('si la descarga falla a medias, lo guardado se conserva y no se borra nada'
 });
 
 // --- Revisión ---
-test('setReviewed solo cambia esa propiedad y conserva el resto carácter a carácter', () => {
+test('setProperty solo cambia esa propiedad y conserva el resto carácter a carácter', () => {
   const text = '---\r\ntype: article\r\nreviewed: false\r\ntags: []\r\n---\r\n# A\r\n\r\nreviewed: false\r\n\r\n---\r\nfin  ';
-  assert.equal(setReviewed(text), text.replace('reviewed: false', 'reviewed: true'));
-  assert.equal(setReviewed('---\nreviewed:\n---\n'), '---\nreviewed: true\n---\n');
-  assert.equal(setReviewed('# Sin propiedades\n\nreviewed: false\n'), '# Sin propiedades\n\nreviewed: false\n');
+  assert.equal(setProperty(text, 'reviewed', 'true'), text.replace('reviewed: false', 'reviewed: true'));
+  assert.equal(setProperty('---\nreviewed:\n---\n', 'reviewed', 'true'), '---\nreviewed: true\n---\n');
+  assert.equal(setProperty('# Sin propiedades\n\nreviewed: false\n', 'reviewed', 'true'), '# Sin propiedades\n\nreviewed: false\n');
+  assert.equal(setProperty('---\nold-status: draft\nstatus: draft\n---\nstatus: draft', 'status', 'active'), '---\nold-status: draft\nstatus: active\n---\nstatus: draft');
 });
 
 test('pendientes de revisar: las que tienen `reviewed` sin marcar, primero las más nuevas', () => {
@@ -161,28 +162,52 @@ test('pendientes de revisar: las que tienen `reviewed` sin marcar, primero las m
   assert.deepEqual(toReview.map((n) => n.name), ['B', 'A']);
 });
 
-test('markReviewed sube la nota con el sha que se ha leído y actualiza la copia', async () => {
-  const path = '05 🗺️ Maps-of-Content/IA.md';
-  const text = '---\nreviewed: false\n---\n# IA ñ 🧠\n';
-  const db = fakeDb([{ path, sha: 'v1', text }]);
-  let sent;
-  const request = async (url, { method, body }) => {
-    sent = { url, method, ...JSON.parse(body) };
-    return Response.json({ content: { sha: 'v2' } });
-  };
-  await markReviewed({ request, branch: 'main', db }, { path, name: 'IA' });
-  const expected = text.replace('false', 'true');
-  assert.equal(decodeURIComponent(sent.url), `/contents/${path}`);
-  assert.deepEqual([sent.method, sent.sha, sent.branch, sent.message], ['PUT', 'v1', 'main', 'docs(maps):📝 mark "IA" as reviewed']);
-  assert.equal(Buffer.from(sent.content, 'base64').toString(), expected);
-  assert.deepEqual(db.stores.notes.get(path), { path, sha: 'v2', text: expected });
+test('conceptos en borrador: solo conceptos en `draft`, revisados o no, primero los más nuevos', () => {
+  const { drafts } = openVault([
+    note('02 🧠 Knowledge/A.md', 'type: concept\ncreated: 2026-12-20\nstatus: draft\nreviewed: true'),
+    note('02 🧠 Knowledge/B.md', 'type: concept\ncreated: 2026-12-24\nstatus: draft\nreviewed: false'),
+    note('02 🧠 Knowledge/C.md', 'type: concept\ncreated: 2026-12-25\nstatus: active'),
+    note('04 🔁 Reviews/Weekly/2026-W52.md', 'type: digest\ncreated: 2026-12-25\nstatus: draft'), // el informe se cierra solo
+  ]);
+  assert.deepEqual(drafts.map((n) => n.name), ['B', 'A']);
 });
 
-test('si GitHub rechaza la marca, la copia no cambia', async () => {
+test('un concepto en borrador se revisa primero y después puede pasar a vigente', () => {
+  const available = (props) => Object.keys(CHANGES).filter((name) => CHANGES[name].applies(parseNote('02 🧠 Knowledge/A.md', `---\n${props}\n---\n`)));
+  assert.deepEqual(available('type: concept\nstatus: draft\nreviewed: false'), ['review']);
+  assert.deepEqual(available('type: concept\nstatus: draft\nreviewed: true'), ['activate']);
+  assert.deepEqual(available('type: concept\nstatus: draft'), ['activate']);
+  assert.deepEqual(available('type: concept\nstatus: active\nreviewed: false'), ['review']); // ampliado por Claude
+  for (const props of ['type: concept\nstatus: active\nreviewed: true', 'type: concept\nstatus: archived', 'type: digest\nstatus: draft\nreviewed: true']) assert.deepEqual(available(props), []);
+});
+
+test('changeNote sube la nota con el sha que se ha leído y actualiza la copia', async () => {
+  const path = '05 🗺️ Maps-of-Content/IA.md';
+  const text = '---\nstatus: draft\nreviewed: false\n---\n# IA ñ 🧠\n';
+  for (const [change, expected, message] of [
+    ['review', text.replace('false', 'true'), 'docs(maps):📝 mark "IA" as reviewed'],
+    ['activate', text.replace('draft', 'active'), 'docs(maps):📝 mark "IA" as active'],
+  ]) {
+    const db = fakeDb([{ path, sha: 'v1', text }]);
+    let sent;
+    const request = async (url, { method, body }) => {
+      sent = { url, method, ...JSON.parse(body) };
+      return Response.json({ content: { sha: 'v2' } });
+    };
+    await changeNote({ request, branch: 'main', db }, { path, name: 'IA' }, CHANGES[change]);
+    assert.equal(decodeURIComponent(sent.url), `/contents/${path}`);
+    assert.deepEqual([sent.method, sent.sha, sent.branch, sent.message], ['PUT', 'v1', 'main', message]);
+    assert.equal(Buffer.from(sent.content, 'base64').toString(), expected);
+    assert.deepEqual(db.stores.notes.get(path), { path, sha: 'v2', text: expected });
+  }
+});
+
+test('si GitHub rechaza el cambio, la copia no cambia', async () => {
   const record = { path: '01 📚 Sources/A.md', sha: 'v1', text: '---\nreviewed: false\n---\n' };
   for (const [status, message] of [[409, /acaba de cambiar/], [403, /permiso de escritura/]]) {
     const db = fakeDb([record]);
-    await assert.rejects(markReviewed({ request: async () => new Response('{}', { status }), branch: 'main', db }, { ...record, name: 'A' }), message);
+    const request = async () => new Response('{}', { status });
+    await assert.rejects(changeNote({ request, branch: 'main', db }, { ...record, name: 'A' }, CHANGES.review), message);
     assert.deepEqual(db.stores.notes.get(record.path), record);
   }
 });
