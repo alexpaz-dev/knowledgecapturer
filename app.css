@@ -17,6 +17,7 @@
   --ui: "Schibsted Grotesk", system-ui, sans-serif;
   --read: Literata, Georgia, serif;
   --gutter: 16px;
+  --inset-bottom: env(safe-area-max-inset-bottom, 36px); /* no cambia aunque Android oculte su franja inferior */
   /* Sin temática ni tipo: tinta sobre el fondo. */
   --b: var(--text);
   --on: var(--page);
@@ -43,6 +44,7 @@
 
 * { box-sizing: border-box; min-width: 0; }
 [hidden] { display: none !important; }
+html { scrollbar-gutter: stable; } /* sin esto, la barra de navegación se mueve al pasar a una sección con desplazamiento */
 
 body {
   margin: 0;
@@ -80,7 +82,7 @@ h1 { display: flex; align-items: center; gap: 10px; font-size: 1.1875rem; letter
 h1 img { display: block; border-radius: 7px; }
 button.icon-button { width: 48px; padding: 0; background: none; }
 
-main { max-width: 40rem; margin: 0 auto; padding: 0 var(--gutter) calc(104px + env(safe-area-inset-bottom)); }
+main { max-width: 40rem; margin: 0 auto; padding: 0 var(--gutter) calc(104px + var(--inset-bottom)); }
 .panel { margin-bottom: 24px; padding: 16px; border-radius: 14px; background: var(--raised); }
 .panel h2 { font-size: 1.125rem; }
 .panel p { margin: 0 0 12px; }
@@ -149,10 +151,10 @@ input:focus-visible, textarea:focus-visible { outline-offset: 0; border-radius: 
 nav {
   position: fixed;
   z-index: 1;
-  inset: auto 0 0;
+  inset: auto 0 calc(env(safe-area-inset-bottom, 0px) - var(--inset-bottom)); /* el alto es fijo y lo que sobra queda fuera */
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  padding: 6px max(8px, 50vw - 20rem) env(safe-area-inset-bottom);
+  padding: 6px max(8px, 50% - 20rem) var(--inset-bottom);
   border-top: 1px solid var(--line);
   background: var(--page);
 }
