@@ -1,12 +1,11 @@
 // Service worker: permite instalar la app y abrirla sin conexión.
 // Red primero (así siempre se usa la última versión) y caché como respaldo.
 // La API de GitHub no pasa por aquí: va siempre a la red.
-const CACHE = 'knowledgecapturer-v3';
+const CACHE = 'knowledgecapturer-v4';
 const ASSETS = [
   './', 'index.html', 'app.css', 'manifest.webmanifest',
-  'app.js', 'db.js', 'dom.js', 'lib.js', 'markdown.js', 'reader.js', 'sync.js', 'vault.js',
-  'fonts/unifrakturcook.woff2', 'fonts/almendra-bold.woff2',
-  'art/initial.svg', 'art/frame.svg', 'art/divider.svg', 'art/diaper.svg', 'art/parchment.svg', 'art/leather.svg',
+  'app.js', 'covers.js', 'db.js', 'dom.js', 'lib.js', 'markdown.js', 'reader.js', 'sync.js', 'vault.js',
+  'fonts/schibsted-grotesk.woff2', 'fonts/literata.woff2', 'fonts/literata-italic.woff2',
   'icons/icon.svg', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/icon-maskable-512.png',
 ];
 

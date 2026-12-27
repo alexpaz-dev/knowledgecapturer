@@ -1,20 +1,22 @@
 // Sección «Bóveda»: navegar por las carpetas, buscar y leer las notas guardadas en el móvil.
 // En una nota solo cambia dos marcas: si está revisada y, en un concepto, si pasa de borrador a vigente.
-import { $, el, icon } from './dom.js';
+import { $, coverRow, drawing, el, icon } from './dom.js';
 import * as db from './db.js';
 import { encodePath, INBOX } from './lib.js';
 import { inline, parse, safeUrl } from './markdown.js';
 import { GitHubError } from './sync.js';
 import {
-  articleState, asList, changeNote, CHANGES, downloadImage, folderLabel, listFolder, needsReview, notesByTopic, openVault, pull, search,
+  articleState, asList, changeNote, CHANGES, downloadImage, folderLabel, listFolder, needsReview, noteCover, notesByTopic, openVault, pull,
+  readingTime, search, TOPICS,
 } from './vault.js';
 
 const REFRESH_AFTER = 5 * 60 * 1000;
-// Listas de la portada que no son carpetas, por su dirección: `#boveda/revisar`.
+const STRIP = 8; // notas por revisar que se ven en la portada; el resto, en su lista
+// Listas que no son carpetas, por su dirección: `#boveda/revisar`.
 const LISTS = {
-  revisar: { title: 'Pendientes de revisar', icon: 'review', notes: (vault) => vault.toReview, empty: 'No queda ninguna nota por revisar.' },
+  revisar: { title: 'Pendientes de revisar', notes: (vault) => vault.toReview, empty: 'No queda ninguna nota por revisar.' },
   borradores: {
-    title: 'Conceptos en borrador', icon: 'note', notes: (vault) => vault.drafts, empty: 'No queda ningún concepto en borrador.',
+    title: 'Conceptos en borrador', notes: (vault) => vault.drafts, empty: 'No queda ningún concepto en borrador.',
     flag: (note) => (needsReview(note) ? 'Por revisar' : ''), // esos hay que revisarlos antes de pasarlos a vigentes
   },
 };
@@ -38,8 +40,8 @@ const VALUES = {
   },
   ai_processed: { true: 'Sí', false: 'No' },
   reviewed: { true: 'Sí', false: 'Pendiente' },
+  topics: Object.fromEntries(Object.entries(TOPICS).map(([id, { name }]) => [id, name])),
 };
-const ICONS = { article: 'article', book: 'article', video: 'article', idea: 'idea', project: 'idea' };
 
 const valueName = (key, value) => VALUES[key]?.[value] || value;
 export const noteHash = (path) => `#boveda/${encodePath(path)}`;
@@ -114,20 +116,29 @@ export function createReader({ request, branch, ready, say, onChange }) {
     ]);
   }
 
-  /** El frontmatter como ficha: cerrada resume el tipo y las temáticas; abierta muestra todo. */
+  /** El frontmatter como ficha plegada. */
   function card({ props }) {
     const rows = Object.entries(props).filter(([, value]) => asList(value).length);
     if (!rows.length) return '';
-    const summary = [valueName('type', props.type), ...asList(props.topics)].filter(Boolean).join(' · ');
     return el('details', { className: 'card' },
-      el('summary', { textContent: summary || 'Propiedades' }),
+      el('summary', { textContent: 'Ficha de la nota' }),
       el('dl', {}, ...rows.flatMap(([key, value]) => [el('dt', { textContent: LABELS[key] || key }), el('dd', {}, ...propertyValue(key, value))])));
   }
 
   function notePage(note) {
     const content = parse(note.body);
     const heading = content[0]?.tag === 'h1' ? content.shift().children : [note.name];
-    return [el('h2', {}, ...heading.map((n) => toDom(n))), card(note), el('div', { className: 'prose' }, ...content.map((n) => toDom(n))), changeForm(note)];
+    const { key, seed } = noteCover(note);
+    const facts = [valueName('type', note.props.type), ...asList(note.props.topics).map((t) => valueName('topics', t)), `${readingTime(note)} min`];
+    $('vault-page').dataset.t = key;
+    return [
+      drawing(key, seed),
+      el('div', { className: 'band' }, crumbs(note.folder), el('h2', {}, ...heading.map((n) => toDom(n))),
+        el('p', { className: 'facts' }, ...facts.filter(Boolean).map((textContent) => el('span', { textContent })))),
+      card(note),
+      el('div', { className: 'prose' }, ...content.map((n) => toDom(n))),
+      changeForm(note),
+    ];
   }
 
   // --- Cambios en la nota -----------------------------------------------------
@@ -167,21 +178,43 @@ export function createReader({ request, branch, ready, say, onChange }) {
   }
 
   // --- Listas -----------------------------------------------------------------
-  const flagged = (note, flag) => [el('span', { textContent: note.name }), el('small', { className: 'to-review', textContent: flag })];
-  const noteRow = (note, { flag = '', below = '' } = {}) => el('li', {}, icon(ICONS[note.props.type] || 'note'),
-    el('div', {}, Object.assign(noteLink(note, ...(flag ? flagged(note, flag) : [])), { className: 'name' }), below));
-  const noteList = (notes, flag = () => '') => el('ul', { className: 'list' }, ...notes.map((n) => noteRow(n, { flag: flag(n) })));
+  const typeName = (note) => valueName('type', note.props.type) || 'Nota';
+  const noteRow = (note, flag, ...below) => coverRow({ ...noteCover(note), label: typeName(note), name: note.name, href: noteHash(note.path), flag }, ...below);
+  const noteList = (notes, flag = () => '') => el('ul', { className: 'list' }, ...notes.map((n) => noteRow(n, flag(n))));
 
-  const groupRow = (image, name, count, target) => el('li', {}, image,
-    el('a', { className: 'name', href: noteHash(target) }, el('span', { textContent: name }), el('small', { textContent: count === 1 ? '1 nota' : `${count} notas` })));
+  const groupRow = (image, name, count, target) => el('li', {}, el('a', { href: noteHash(target) }, image,
+    el('span', { textContent: name }), el('small', { textContent: count === 1 ? '1 nota' : `${count} notas` })));
+  const folderRow = ({ emoji, name, count, path: target }) => groupRow(
+    emoji ? el('span', { className: 'emoji', ariaHidden: 'true', textContent: emoji }) : icon('folder'), name, count, target);
 
   function folderPage(folder) {
     const { folders, notes } = listFolder(vault.notes, folder);
-    return el('ul', { className: 'list' },
-      ...Object.entries(folder ? {} : LISTS).map(([target, list]) => [target, list, list.notes(vault).length]).filter(([, , count]) => count)
-        .map(([target, list, count]) => groupRow(icon(list.icon), list.title, count, target)),
-      ...folders.map((f) => groupRow(f.emoji ? el('span', { className: 'emoji', ariaHidden: 'true', textContent: f.emoji }) : icon('vault'), f.name, f.count, f.path)),
-      ...notes.map((n) => noteRow(n)));
+    return [
+      ...(folders.length ? [el('ul', { className: 'folders' }, ...folders.map(folderRow))] : []),
+      ...(notes.length ? [noteList(notes)] : []),
+    ];
+  }
+
+  /** La portada: primero lo que falta por revisar, con sus dibujos, y después los borradores y las carpetas. */
+  function homePage() {
+    const { toReview, drafts } = vault;
+    const cards = toReview.slice(0, STRIP).map((note) => {
+      const { key, seed } = noteCover(note);
+      const card = el('li', {}, drawing(key, seed), noteLink(note), el('small', { textContent: `${typeName(note)} · ${readingTime(note)} min` }));
+      card.dataset.t = key;
+      return card;
+    });
+    return [
+      ...(cards.length ? [
+        el('div', { className: 'heading' }, el('h3', { textContent: `${toReview.length} por revisar` }),
+          ...(cards.length > 2 ? [el('a', { href: '#boveda/revisar', textContent: 'Ver todas', ariaLabel: 'Ver todas las notas por revisar' })] : [])),
+        el('ul', { className: 'strip' }, ...cards),
+      ] : []),
+      el('div', { className: 'heading' }, el('h3', { textContent: 'Carpetas' })),
+      el('ul', { className: 'folders' },
+        ...(drafts.length ? [groupRow(icon('draft'), LISTS.borradores.title, drafts.length, 'borradores')] : []),
+        ...listFolder(vault.notes, '').folders.map(folderRow)),
+    ];
   }
 
   function crumbs(folder) {
@@ -196,14 +229,13 @@ export function createReader({ request, branch, ready, say, onChange }) {
 
   function searchResults() {
     const query = $('search').value.trim();
-    if (!query) return [folderPage('')];
+    if (!query) return homePage();
     const found = search(vault.notes, query);
     const count = found.length === 1 ? '1 nota encontrada' : `${found.length} notas encontradas`;
     return [
       el('p', { className: 'empty', textContent: found.length ? count : `Ninguna nota contiene «${query}».` }),
-      el('ul', { className: 'list' }, ...found.map(({ note, excerpt }) => noteRow(note, {
-        below: el('p', { className: 'excerpt' }, ...(excerpt.length ? excerpt.map((x) => (x.hit ? el('mark', { textContent: x.text }) : x.text)) : [folderLabel(note.folder).name])),
-      }))),
+      el('ul', { className: 'list' }, ...found.map(({ note, excerpt }) => noteRow(note, '',
+        el('p', { className: 'excerpt' }, ...(excerpt.length ? excerpt.map((x) => (x.hit ? el('mark', { textContent: x.text }) : x.text)) : [folderLabel(note.folder).name]))))),
     ];
   }
 
@@ -211,11 +243,10 @@ export function createReader({ request, branch, ready, say, onChange }) {
   function renderArticles() {
     const states = vault.articles.map((article) => ({ name: article.name, ...articleState(article) }));
     const mac = states.filter((s) => s.mac).length;
-    $('articles').hidden = !states.length || Boolean(path);
+    $('articles').hidden = !states.length || Boolean($('search').value.trim());
     $('articles-title').textContent = states.length === 1 ? '1 artículo sin procesar' : `${states.length} artículos sin procesar`;
-    $('articles-list').replaceChildren(...states.map(({ name, mac: forMac, reason }) => el('li', {}, icon('article'), el('div', {},
-      el('p', { className: 'name', textContent: name }),
-      el('p', { className: 'reason' }, ...(forMac ? [el('strong', { textContent: 'Para el Mac: ' })] : []), ...inline(reason).map((n) => toDom(n)))))));
+    $('articles-list').replaceChildren(...states.map(({ name, mac: forMac, reason }) => coverRow({ key: 'article', seed: name, label: 'Artículo', name },
+      el('p', { className: 'excerpt' }, ...(forMac ? [el('strong', { textContent: 'Para el Mac: ' })] : []), ...inline(reason).map((n) => toDom(n))))));
     $('articles-mac').textContent = mac ? `${mac} para el Mac` : 'La Action se encarga de ellos.';
     $('articles-help').hidden = !mac;
   }
@@ -224,6 +255,7 @@ export function createReader({ request, branch, ready, say, onChange }) {
   function render() {
     for (const url of objectUrls.splice(0)) URL.revokeObjectURL(url);
     $('vault-home').hidden = Boolean(path);
+    delete $('vault-page').dataset.t; // solo las notas llevan color
     $('vault-page').hidden = !path;
     $('vault-empty').hidden = Boolean(vault.notes.length) || ready();
     $('search').disabled = !vault.notes.length;
@@ -236,8 +268,8 @@ export function createReader({ request, branch, ready, say, onChange }) {
       const notes = list.notes(vault);
       if (notes.length) $('vault-page').replaceChildren(crumbs(''), el('h2', { textContent: list.title }), noteList(notes, list.flag));
       else notice(list.title, list.empty);
-    } else if (note) $('vault-page').replaceChildren(crumbs(note.folder), ...notePage(note));
-    else if (isFolder()) $('vault-page').replaceChildren(crumbs(path.split('/').slice(0, -1).join('/')), el('h2', { textContent: folderLabel(path).name }), folderPage(path));
+    } else if (note) $('vault-page').replaceChildren(...notePage(note));
+    else if (isFolder()) $('vault-page').replaceChildren(crumbs(path.split('/').slice(0, -1).join('/')), el('h2', { textContent: folderLabel(path).name }), ...folderPage(path));
     else {
       notice('No encontrada', problem
         ? `${problem} Esta nota todavía no se ha descargado en el móvil.`
@@ -326,7 +358,7 @@ export function createReader({ request, branch, ready, say, onChange }) {
       return status('Este navegador no deja guardar la bóveda en el móvil.', 'error');
     }
     if (path && !LISTS[path] && !isFolder() && !vault.open(path) && ready()) { // una captura reciente puede no estar aún en la copia
-      $('vault-home').hidden = $('articles').hidden = true;
+      $('vault-home').hidden = true;
       $('vault-page').hidden = false;
       notice('Buscando la nota…', 'Se está actualizando la copia de la bóveda.');
       await refresh();

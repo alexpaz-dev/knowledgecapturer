@@ -8,7 +8,7 @@ Es una web app instalable (PWA), sin servidor, sin dependencias y sin compilaci�
 
 | Capturar | Últimas capturas | Bóveda | Una nota, en tema oscuro |
 | --- | --- | --- | --- |
-| <img src="docs/capturar.webp" alt="Formulario de captura con un artículo relleno" width="200"> | <img src="docs/ultimas.webp" alt="Lista de las últimas capturas" width="200"> | <img src="docs/boveda.webp" alt="Carpetas de la bóveda, con el buscador y el aviso de un artículo sin procesar" width="200"> | <img src="docs/nota-oscuro.webp" alt="Una nota de concepto con su ficha y enlaces a otras notas, en tema oscuro" width="200"> |
+| <img src="docs/capturar.webp" alt="Formulario de captura con un artículo relleno" width="200"> | <img src="docs/ultimas.webp" alt="Lista de las últimas capturas" width="200"> | <img src="docs/boveda.webp" alt="Portada de la bóveda: el buscador, el aviso de un artículo sin procesar, las notas por revisar con su dibujo y las carpetas" width="200"> | <img src="docs/nota-oscuro.webp" alt="Una nota de concepto con su portada en pixel art y enlaces a otras notas, en tema oscuro" width="200"> |
 
 ## Qué hace
 
@@ -29,19 +29,21 @@ Es una web app instalable (PWA), sin servidor, sin dependencias y sin compilaci�
 
 La sección **Bóveda** guarda una copia de las notas en el móvil, para leerlas y buscarlas sin conexión. Se recorre por carpetas, mapas de contenido y enlaces `[[…]]`, avisa de los artículos sin procesar y permite marcar notas como revisadas (`reviewed: true`) y pasar conceptos de borrador a vigente (`status: active`). Es lo único que cambia en una nota.
 
+Cada nota tiene una portada en pixel art, dibujada a partir de su temática y su título.
+
 La [guía de uso](docs/guia.md) explica cada pantalla.
 
 ## Úsala con tu bóveda
 
 La app publicada apunta a la bóveda de su autor. Para usarla con la tuya:
 
-1. Haz un *fork* y cambia `VAULT` en [`app.js`](app.js) por tu usuario, repositorio y rama. Si tu bóveda tiene otras carpetas o plantillas, ajústalas en [`lib.js`](lib.js) y [`vault.js`](vault.js).
+1. Haz un *fork* y cambia `VAULT` en [`app.js`](app.js) por tu usuario, repositorio y rama. Si tu bóveda tiene otras carpetas, plantillas o temáticas, ajústalas en [`lib.js`](lib.js) y [`vault.js`](vault.js). Una nota sin una temática conocida usa el dibujo de su tipo.
 2. Publícala con GitHub Pages: *Settings → Pages → Deploy from a branch → `main`*.
 3. [Crea un token](https://github.com/settings/personal-access-tokens/new) de permisos finos:
    - *Repository access:* **Only select repositories** → solo el repositorio de la bóveda.
    - *Permissions → Repository permissions → Contents:* **Read and write**.
 4. Abre la app en Chrome para Android y, en el menú ⋮, elige **Instalar aplicación**.
-5. En **Ajustes** (el engranaje), pega el token y pulsa **Probar conexión**.
+5. En **Ajustes** (arriba a la derecha), pega el token y pulsa **Probar conexión**.
 
 ## Privacidad
 
@@ -56,9 +58,9 @@ HTML, CSS y JavaScript estándar. Solo hace falta Node para las pruebas.
 
 | Comando | Qué hace |
 | --- | --- |
-| `npm test` | Pruebas de la lógica (`lib.js`, `sync.js`, `markdown.js` y `vault.js`) con el *test runner* de Node |
+| `npm test` | Pruebas de la lógica (`lib.js`, `sync.js`, `markdown.js`, `vault.js` y `covers.js`) con el *test runner* de Node |
 | `npm run serve` | Sirve la app en <http://localhost:8000> |
-| `npm run art` | Regenera el icono y los ornamentos (los PNG se convierten con `sips`, solo en macOS) |
+| `npm run art` | Regenera el icono (los PNG se convierten con `sips`, solo en macOS) |
 
 | Fichero | Contenido |
 | --- | --- |
@@ -69,14 +71,15 @@ HTML, CSS y JavaScript estándar. Solo hace falta Node para las pruebas.
 | `markdown.js` | Conversor de Markdown de Obsidian a un árbol de nodos |
 | `reader.js` | Interfaz de la sección Bóveda |
 | `db.js` | Copia de la bóveda en IndexedDB |
-| `dom.js` | Atajos para crear elementos |
-| `app.css` | Sistema visual de códice iluminado: pergamino en claro y cuero en oscuro |
+| `covers.js` | Portadas en pixel art de las temáticas y de los tipos de captura |
+| `dom.js` | Atajos para crear elementos, portadas y filas de las listas |
+| `app.css` | Colores por temática y tipo, tipografía y diseño, en claro y en oscuro |
 | `sw.js` | Service worker: instalación y apertura sin conexión |
 | `manifest.webmanifest` | Datos de la app y registro en el menú «Compartir» |
-| `tools/make-art.mjs` | Dibuja `icons/` y `art/` |
+| `tools/make-art.mjs` | Dibuja `icons/` |
 
 Para probarla en un móvil Android por USB, ejecuta `adb reverse tcp:8000 tcp:8000` y `npm run serve`, y abre <http://localhost:8000> en el móvil.
 
 ## Licencia
 
-[MIT](LICENSE). Las tipografías de `fonts/`, UnifrakturCook y Almendra, tienen su propia licencia (SIL Open Font License 1.1), incluida en la misma carpeta.
+[MIT](LICENSE). Las tipografías de `fonts/`, Schibsted Grotesk y Literata, tienen su propia licencia (SIL Open Font License 1.1), incluida en la misma carpeta.

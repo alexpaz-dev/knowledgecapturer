@@ -23,6 +23,9 @@ const EMPHASIS = { '*': ['em', 'strong'], _: ['em', 'strong'], '~': [, 'del'], '
 const isSpace = (c) => !c || /\s/.test(c);
 const isPunctuation = (c) => /[\p{P}\p{S}]/u.test(c);
 
+/** El texto de unos nodos, sin formato. */
+export const plainText = (nodes) => nodes.map((n) => (typeof n === 'string' ? n : n.tag === 'br' ? ' ' : plainText(n.children))).join('');
+
 function wiki(target, embed) {
   const [link, ...label] = target.split('|');
   return node(embed ? 'embed' : 'wiki', [label.join('|').trim() || link.trim().replace(/#\^?/g, ' > ')], { target: link.trim() });

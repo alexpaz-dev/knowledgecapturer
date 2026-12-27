@@ -1,6 +1,7 @@
 // Copia de la bóveda en el móvil: qué se descarga, cómo se lee y cómo se busca.
 // Sin DOM ni almacenamiento propio (se le pasan `request` y `db`), para poder probarla.
 import { encodePath, INBOX, markMessage, toBase64, TYPES } from './lib.js';
+import { inline, plainText } from './markdown.js';
 import { describe, GitHubError } from './sync.js';
 
 const ARTICLES = `${INBOX}/Articles/`;
@@ -10,6 +11,17 @@ const BY_TOPIC = /^0[1-3] /; // las carpetas de «Por temática.base»
 const IMAGE = /^07 [^/]+\/.+\.(png|jpe?g|gif|webp|svg)$/i;
 const FOR_THE_MAC = /^Pendiente de procesar en el Mac:\s*(.+)$/m; // lo escribe la Action de la bóveda
 const ACTION_TIMEOUT = 60 * 60 * 1000; // lo máximo que puede durar esa Action
+const WORDS_PER_MINUTE = 220;
+// Temáticas de la bóveda, con el nombre y la portada que tienen en la web de la biblioteca.
+export const TOPICS = {
+  'AI-Technology': { cover: 'ai', name: 'IA y tecnología' },
+  'Software-Engineering': { cover: 'software', name: 'Desarrollo de software' },
+  'Business-Product': { cover: 'business', name: 'Negocio y producto' },
+  Learning: { cover: 'learning', name: 'Libros y aprendizaje' },
+  'Personal-Growth': { cover: 'growth', name: 'Desarrollo personal' },
+  'Culture-General': { cover: 'culture', name: 'Cultura y curiosidades' },
+};
+const TYPE_COVERS = { article: 'article', book: 'article', video: 'article', idea: 'idea', project: 'idea' };
 
 // --- Lectura de una nota --------------------------------------------------------
 function scalar(value) {
@@ -55,6 +67,19 @@ export const needsReview = ({ props }) => 'reviewed' in props && props.reviewed 
 
 /** Claude crea los conceptos en `draft` y solo el usuario los pasa a `active`, cuando los da por buenos. */
 export const isDraft = ({ props }) => props.type === 'concept' && props.status === 'draft';
+
+/** Portada de una nota: la de su primera temática y, si no tiene ninguna conocida, la de su tipo. */
+export function noteCover({ name, props, body }) {
+  const topic = asList(props.topics).find((t) => Object.hasOwn(TOPICS, t));
+  const [, title] = body.match(/^# (.+)$/m) || [];
+  return {
+    key: topic ? TOPICS[topic].cover : TYPE_COVERS[props.type] || 'note',
+    seed: title ? plainText(inline(title)).trim() : props.title || name, // igual que en la web, para que coincidan
+  };
+}
+
+/** Minutos de lectura, sin contar las marcas de Markdown. */
+export const readingTime = ({ body }) => Math.max(1, Math.round((body.match(/[\p{L}\p{N}][^\s|]*/gu) || []).length / WORDS_PER_MINUTE));
 
 /** Prepara lo guardado en el móvil para navegar: notas, imágenes, artículos sin procesar, notas sin revisar y conceptos en borrador. */
 export function openVault(records, { at = 0, images = {} } = {}) {

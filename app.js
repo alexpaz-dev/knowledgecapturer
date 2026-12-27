@@ -1,4 +1,4 @@
-import { $, el, icon } from './dom.js';
+import { $, coverRow, drawing, el } from './dom.js';
 import { notePath, noteTitle, parseShare, TYPES, validate } from './lib.js';
 import { createReader, noteHash } from './reader.js';
 import { createSync, describe, upload } from './sync.js';
@@ -106,6 +106,7 @@ function updateLabels() {
   [$('text-label').textContent, $('text-hint').textContent] = TEXT_LABEL[type] || TEXT_LABEL.note;
   $('url-hint').textContent = type === 'article' ? '' : '(opcional)';
   $('url').required = type === 'article';
+  $('form').dataset.t = type; // el color del botón
 }
 
 let hideMessage;
@@ -130,8 +131,6 @@ function ask(text, yes) {
   });
 }
 
-const typeIcon = (type) => icon(type, TYPES[type]?.label || type);
-
 function pendingRow(item) {
   const title = noteTitle(item, new Date(item.createdAt));
   const action = (label, onclick) => {
@@ -139,9 +138,7 @@ function pendingRow(item) {
     button.setAttribute('aria-label', `${label} «${title}»`);
     return button;
   };
-  return el('li', {},
-    typeIcon(item.type),
-    el('span', { className: 'name', textContent: title }),
+  return coverRow({ key: item.type, seed: title, label: TYPES[item.type].label, name: title },
     ...(item.error ? [el('p', { className: 'error', textContent: item.error })] : []),
     el('div', { className: 'actions' }, action('Editar', () => editPending(item)), action('Borrar', () => deletePending(item, title))));
 }
@@ -149,9 +146,7 @@ function pendingRow(item) {
 /** Abre la captura en la sección Bóveda, que la encuentra aunque ya se haya movido del Inbox. */
 function recentRow({ type, name }) {
   const path = notePath(type, name);
-  return el('li', {}, typeIcon(type), el('a', { className: 'name', href: noteHash(path) },
-    el('span', { textContent: name }),
-    ...(reader.needsReview(path) ? [el('small', { className: 'to-review', textContent: 'Por revisar' })] : [])));
+  return coverRow({ key: type, seed: name, label: TYPES[type].label, name, href: noteHash(path), flag: reader.needsReview(path) && 'Por revisar' });
 }
 
 function render() {
@@ -308,7 +303,10 @@ function hideNavWhileTyping() {
 function init() {
   $('form').addEventListener('submit', save);
   $('form').addEventListener('input', edited);
-  for (const input of document.querySelectorAll('input[name="type"]')) input.addEventListener('change', updateLabels);
+  for (const input of document.querySelectorAll('input[name="type"]')) {
+    input.addEventListener('change', updateLabels);
+    input.nextElementSibling.prepend(drawing(input.value, input.value, 26, 26));
+  }
   $('discard').addEventListener('click', discard);
   $('open-settings').addEventListener('click', openSettings);
   $('settings-form').addEventListener('submit', saveSettings);
